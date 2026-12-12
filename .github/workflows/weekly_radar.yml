@@ -1,91 +1,77 @@
-name: Hospitality AI Radar – Wöchentlicher Lauf
+name: Hospitality AI Radar – Wochenausgabe
 
 on:
-  # Jeden Montag um 06:30 UTC
   schedule:
-    - cron: "30 6 * * 1"
-
-  # Manuell auslösbar (GitHub UI → Actions → "Run workflow")
+    - cron: "17 5 * * 1"        # Montag 05:17 UTC (06:17 Schweizer Winterzeit)
   workflow_dispatch:
     inputs:
       week:
-        description: "Manuelle Woche (z. B. KW16) – leer lassen für aktuelle"
+        description: "Woche, z. B. 2026-KW51 (leer = aktuelle Woche)"
         required: false
         default: ""
-      tier_c:
-        description: "Tier-C-Quellen einschließen?"
-        required: false
-        default: "false"
-        type: choice
-        options:
-          - "false"
-          - "true"
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+permissions:
+  contents: write
 
 jobs:
   radar:
-    name: Radar generieren & committen
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
-    permissions:
-      contents: write   # nötig für git push ins Repo
-
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      RADAR_LLM_PROVIDER: ${{ vars.RADAR_LLM_PROVIDER }}
+      RADAR_SCORE_MODEL: ${{ vars.RADAR_SCORE_MODEL }}
+      RADAR_DIGEST_MODEL: ${{ vars.RADAR_DIGEST_MODEL }}
     steps:
-      # 1. Repo auschecken
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      - uses: actions/checkout@v4
 
-      # 2. Python einrichten
-      - name: Python 3.12 einrichten
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
+          cache: pip
 
-      # 3. Abhängigkeiten installieren
-      - name: Dependencies installieren
+      - name: Abhängigkeiten
         run: pip install -r requirements.txt
 
-      # 4. Pipeline ausführen
-      - name: Radar-Pipeline ausführen
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Radar erstellen
         run: |
-          ARGS="--output github"
-
+          # Leere Repository-Variablen nicht als Modellnamen verwenden
+          [ -z "$RADAR_SCORE_MODEL" ] && unset RADAR_SCORE_MODEL
+          [ -z "$RADAR_DIGEST_MODEL" ] && unset RADAR_DIGEST_MODEL
+          [ -z "$RADAR_LLM_PROVIDER" ] && unset RADAR_LLM_PROVIDER
           if [ -n "${{ github.event.inputs.week }}" ]; then
-            ARGS="$ARGS --week ${{ github.event.inputs.week }}"
+            python main.py --week "${{ github.event.inputs.week }}"
+          else
+            python main.py
           fi
 
-          if [ "${{ github.event.inputs.tier_c }}" = "true" ]; then
-            ARGS="$ARGS --tier-c"
-          fi
+      - name: Zwischenergebnisse sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radar-debug-${{ github.run_number }}
+          path: debug/
+          retention-days: 30
+          if-no-files-found: ignore
 
-          python main.py $ARGS
-
-      # 5. Ergebnisse committen und pushen
-      - name: Ergebnisse committen
+      - name: Veröffentlichen
         run: |
           git config user.name  "Hospitality Radar Bot"
           git config user.email "radar-bot@users.noreply.github.com"
-
-          # Erst pullen (--autostash sichert neue Dateien kurz weg und spielt sie danach wieder ein)
-          git pull --rebase --autostash origin main
-
-          git add -f weekly-reviews/ data/ index.html
-
-          # Nur committen wenn es Änderungen gibt
+          git add data/ weekly-reviews/ index.html
           if git diff --cached --quiet; then
-            echo "Keine neuen Dateien – nichts zu committen."
-          else
-            WEEK=$(python -c "
-          from datetime import datetime, timezone
-          now = datetime.now(timezone.utc)
-          y, w, _ = now.isocalendar()
-          print(f'{y}-KW{w:02d}')
-          ")
-            git commit -m "radar: $WEEK – automatischer Wochendigest [skip ci]"
-            git push
+            echo "Keine Änderungen."
+            exit 0
           fi
+          WEEK=$(ls -t data/digests/*.json | head -1 | xargs -n1 basename | sed 's/.json//')
+          git commit -m "radar: $WEEK – Wochenausgabe [skip ci]"
+          git pull --rebase origin main
+          git push

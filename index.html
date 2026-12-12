@@ -1,563 +1,222 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de-CH">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hospitality AI Watch · Hospitality AI Watch</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,800;1,700&display=swap" rel="stylesheet">
-  <style>
-:root{
-  --bg:#09090f;--surface:#0f1117;--surface2:#161923;
-  --border:rgba(255,255,255,0.06);--border2:rgba(255,255,255,0.12);
-  --text:#e8eaf0;--muted:#6b7280;--subtle:#374151;
-  --accent:#c9a84c;--accent2:#e8c96d;
-  --blue:#3b82f6;--indigo:#818cf8;--teal:#14b8a6;
-}
-*{box-sizing:border-box;margin:0;padding:0;}
-html{scroll-behavior:smooth;}
-body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;line-height:1.65;-webkit-font-smoothing:antialiased;}
-a{color:inherit;text-decoration:none;}
-
-/* NAV */
-nav{position:sticky;top:0;z-index:100;background:rgba(9,9,15,0.92);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);padding:0 40px;display:flex;align-items:center;justify-content:space-between;height:52px;}
-.nav-left{display:flex;align-items:center;gap:12px;}
-.nav-logo{font-size:0.78rem;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:var(--text);}
-.nav-sep{width:1px;height:16px;background:var(--border2);}
-.nav-edition{font-size:0.72rem;color:var(--muted);letter-spacing:0.5px;}
-.nav-live{display:flex;align-items:center;gap:6px;font-size:0.65rem;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--accent);}
-.nav-live-dot{width:5px;height:5px;border-radius:50%;background:var(--accent);animation:blink 2.5s ease-in-out infinite;}
-@keyframes blink{0%,100%{opacity:1;}50%{opacity:0.2;}}
-
-/* MASTHEAD */
-.masthead{border-bottom:1px solid var(--border);padding:56px 40px 48px;max-width:1120px;margin:0 auto;display:grid;grid-template-columns:1fr 200px;gap:60px;align-items:end;}
-.masthead-kicker{font-size:0.68rem;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--accent);margin-bottom:20px;}
-.masthead h1{font-family:'Playfair Display',serif;font-size:clamp(2.8rem,5vw,4.2rem);font-weight:800;line-height:1.05;letter-spacing:-1.5px;color:var(--text);}
-.masthead h1 i{font-style:italic;color:var(--accent);}
-.masthead-desc{margin-top:20px;font-size:0.92rem;color:var(--muted);line-height:1.7;max-width:520px;font-weight:400;}
-.masthead-meta{margin-top:32px;display:flex;align-items:center;gap:28px;}
-.meta-item{text-align:left;}
-.meta-num{font-size:1.6rem;font-weight:800;color:var(--text);line-height:1;font-variant-numeric:tabular-nums;}
-.meta-label{font-size:0.62rem;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-top:3px;}
-.meta-div{width:1px;height:36px;background:var(--border2);}
-.kw-block{text-align:right;}
-.kw-num{font-family:'Playfair Display',serif;font-size:5rem;font-weight:800;line-height:1;color:var(--accent);letter-spacing:-3px;}
-.kw-label{font-size:0.6rem;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:var(--muted);margin-top:4px;}
-
-/* SECTION RULE */
-.section-rule{max-width:1120px;margin:40px auto 28px;padding:0 40px;display:flex;align-items:center;gap:0;}
-.section-rule-label{font-size:0.6rem;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:var(--muted);padding-right:20px;white-space:nowrap;}
-.section-rule-line{flex:1;height:1px;background:var(--border);}
-.section-rule-accent{flex:0 0 40px;height:1px;background:var(--accent);}
-
-/* STORY GRID */
-.story-grid{max-width:1120px;margin:0 auto 2px;padding:0 40px;display:grid;grid-template-columns:1.4fr 1fr;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden;}
-.story-card{background:var(--surface);padding:32px 36px;transition:background 0.15s;cursor:pointer;}
-.story-card:hover{background:var(--surface2);}
-.story-card.lead{padding:40px 44px;}
-.story-right{display:grid;grid-template-rows:1fr 1fr;gap:1px;background:var(--border);}
-
-.card-tag{font-size:0.58rem;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;margin-bottom:14px;}
-.tag-agent{color:#818cf8;}.tag-ai{color:#38bdf8;}.tag-dist{color:#34d399;}
-.tag-revenue{color:var(--accent2);}.tag-guest{color:#f472b6;}
-.tag-industry{color:var(--muted);}.tag-ops{color:#fb923c;}.tag-mkt{color:#c084fc;}.tag-crm{color:#f472b6;}.tag-other{color:var(--muted);}
-
-.card-source{font-size:0.65rem;font-weight:500;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;}
-.card-headline{font-family:'Playfair Display',serif;font-size:1.2rem;font-weight:700;line-height:1.35;color:var(--text);margin-bottom:12px;}
-.story-card.lead .card-headline{font-size:1.55rem;}
-.card-deck{font-size:0.83rem;color:#9ca3af;line-height:1.65;}
-.card-rule{height:1px;background:var(--border);margin:18px 0;}
-.card-headline-link{color:inherit;text-decoration:none;}
-.card-headline-link:hover{color:var(--accent2);}
-.card-action{font-size:0.75rem;color:var(--muted);font-weight:400;line-height:1.55;margin-bottom:8px;}
-.card-link{font-size:0.72rem;color:var(--accent);font-weight:600;letter-spacing:0.3px;display:inline-block;}
-.card-link:hover{color:var(--accent2);}
-
-/* STORY ROW (3-col) */
-.story-row{max-width:1120px;margin:1px auto 0;padding:0 40px;display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-top:none;border-radius:0 0 4px 4px;overflow:hidden;}
-.story-row .story-card{padding:24px 28px;}
-.story-row .card-headline{font-size:0.95rem;}
-
-/* BODY LAYOUT */
-.body-grid{max-width:1120px;margin:0 auto;padding:0 40px 80px;display:grid;grid-template-columns:1fr 280px;gap:40px;}
-
-/* SUMMARY */
-.block-label{font-size:0.58rem;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:var(--muted);padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid var(--border);}
-.summary-para{font-size:0.97rem;line-height:1.85;color:#d1d5db;font-weight:400;}
-.summary-para strong{color:var(--text);font-weight:600;}
-.summary-block{margin-bottom:40px;}
-
-/* TOOLS */
-.tools-block{margin-bottom:40px;}
-.tool-row{display:flex;gap:16px;padding:14px 0;border-bottom:1px solid var(--border);font-size:0.84rem;color:#9ca3af;align-items:flex-start;}
-.tool-row:first-of-type{border-top:1px solid var(--border);}
-.tool-index{font-size:0.65rem;font-weight:700;color:var(--accent);min-width:18px;padding-top:2px;letter-spacing:0.5px;}
-
-/* SIDEBAR */
-.sidebar{padding-top:40px;}
-.sidebar-block{margin-bottom:36px;}
-.agent-block{border:1px solid rgba(129,140,248,0.2);border-radius:4px;padding:24px;background:rgba(129,140,248,0.04);margin-bottom:36px;}
-.agent-label{font-size:0.58rem;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#818cf8;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid rgba(129,140,248,0.15);}
-.agent-text{font-size:0.82rem;line-height:1.75;color:#9ca3af;}
-
-.exp-row{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);font-size:0.82rem;color:#9ca3af;line-height:1.55;}
-.exp-row:first-of-type{border-top:1px solid var(--border);}
-.exp-n{font-size:0.72rem;font-weight:700;color:var(--accent);min-width:16px;padding-top:1px;}
-
-.watch-row{padding:14px 0 14px 14px;border-bottom:1px solid var(--border);border-left:1px solid var(--accent);}
-.watch-row:first-of-type{border-top:1px solid var(--border);}
-.watch-title{font-size:0.82rem;font-weight:600;color:var(--text);margin-bottom:5px;}
-.watch-link{color:var(--text);text-decoration:none;}
-.watch-link:hover{color:var(--accent2);}
-.watch-text{font-size:0.75rem;color:var(--muted);line-height:1.55;}
-
-/* ARCHIVE */
-.archive-wrap{max-width:1120px;margin:0 auto 80px;padding:0 40px;}
-.archive-row{display:flex;align-items:center;gap:24px;padding:20px 0;border-bottom:1px solid var(--border);cursor:pointer;transition:opacity 0.15s;}
-.archive-row:first-of-type{border-top:1px solid var(--border);}
-.archive-row:hover{opacity:0.75;}
-.archive-kw{font-family:'Playfair Display',serif;font-size:1.4rem;font-weight:700;color:var(--accent);min-width:52px;letter-spacing:-0.5px;}
-.archive-body{flex:1;}
-.archive-title{font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:4px;}
-.archive-summary{font-size:0.78rem;color:var(--muted);line-height:1.5;}
-.archive-pills{display:flex;gap:8px;margin-top:8px;}
-.pill{font-size:0.62rem;font-weight:600;letter-spacing:0.5px;padding:2px 8px;border-radius:2px;}
-.pill-k{background:rgba(52,211,153,0.1);color:#34d399;border:1px solid rgba(52,211,153,0.2);}
-.pill-w{background:rgba(201,168,76,0.1);color:var(--accent);border:1px solid rgba(201,168,76,0.2);}
-.archive-arrow{color:var(--muted);font-size:0.9rem;}
-
-/* INDEX MASTHEAD */
-.index-masthead{border-bottom:1px solid var(--border);padding:64px 40px 56px;max-width:1120px;margin:0 auto;}
-.index-masthead h1{font-family:'Playfair Display',serif;font-size:clamp(2.4rem,4vw,3.6rem);font-weight:800;line-height:1.1;letter-spacing:-1.5px;color:var(--text);margin-bottom:16px;}
-.index-masthead h1 i{font-style:italic;color:var(--accent);}
-.index-masthead p{font-size:0.94rem;color:var(--muted);line-height:1.7;max-width:560px;}
-
-/* FOOTER */
-footer{border-top:1px solid var(--border);padding:28px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
-.footer-brand{font-size:0.65rem;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:var(--muted);}
-.footer-links{display:flex;gap:20px;}
-.footer-links a{font-size:0.72rem;color:var(--muted);}
-.footer-links a:hover{color:var(--text);}
-
-@media(max-width:768px){
-  nav,.masthead,.section-rule,.story-grid,.story-row,.body-grid,.archive-wrap,.index-masthead,footer{padding-left:20px;padding-right:20px;}
-  .masthead{grid-template-columns:1fr;gap:24px;}
-  .story-grid,.story-row{grid-template-columns:1fr;}
-  .story-right{grid-template-rows:unset;}
-  .body-grid{grid-template-columns:1fr;}
-}
-</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hospitality AI Radar</title>
+<meta name="description" content="KI, Buchungstechnologie und Digitalisierung – kuratiert für Sinnvoll Gastro">
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="assets/radar.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f2326'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23c8a96e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23c8a96e'/%3E%3C/svg%3E">
 </head>
 <body>
-<nav>
-  <div class="nav-left">
-    <span class="nav-logo"><a href="index.html" style="color:inherit;">Hospitality AI Watch</a></span>
-    <span class="nav-sep"></span>
-    <span class="nav-edition"></span>
-  </div>
-  <div class="nav-live"><span class="nav-live-dot"></span> Wöchentlich</div>
-</nav>
-<div class="index-masthead">
-  <div class="masthead-kicker" style="font-size:0.68rem;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--accent);margin-bottom:20px;">Wöchentlicher Radar &middot; AI &amp; Automatisierung</div>
-  <h1>AI &amp; Automatisierung<br>in der <i>Hotellerie</i></h1>
-  <p>Kuratierte Meldungen zu künstlicher Intelligenz, Buchungstechnologie und strategischen Entwicklungen – für Entscheider in Hotels, Hotelgruppen und Travel-Tech-Teams.</p>
-</div><div class="section-rule">
-  <div class="section-rule-accent"></div>
-  <span class="section-rule-label">&nbsp;&nbsp;Alle Ausgaben</span>
-  <div class="section-rule-line"></div>
-</div><div class="archive-wrap">
-  <a class="archive-row" href="weekly-reviews/2026-KW50.html">
-  <div class="archive-kw">50</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 50 &middot; 2026</div>
-    <div class="archive-summary">Amadeus Nears Billion-Dollar Deal to Buy Hotel Revenue Management Leader Ideas: Scoop · Capital One Acquired AI Travel Startup Outfit Labs: Scoop · Add a knowledge and context laye…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">13 Top-Meldungen</span>
-      <span class="pill pill-w">32 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW49.html">
-  <div class="archive-kw">49</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 49 &middot; 2026</div>
-    <div class="archive-summary">Travel Brands’ 2027 Plans: AI Efficiency, Human Judgment, and Shifting Customer Behavior · Govern AI agents on GKE: a deep dive into Gemini platform agent governance · Voice of the…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">11 Top-Meldungen</span>
-      <span class="pill pill-w">13 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW48.html">
-  <div class="archive-kw">48</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 48 &middot; 2026</div>
-    <div class="archive-summary">Introducing Gemini 4 Neon · Helping our partners market smarter, together, with Gemini · A more tailored Google Search that’s uniquely yours</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">13 Top-Meldungen</span>
-      <span class="pill pill-w">28 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW47.html">
-  <div class="archive-kw">47</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 47 &middot; 2026</div>
-    <div class="archive-summary">GTIG AI Threat Tracker: Agentic Threat Activity Crosses a Significant Threshold · Introducing new AI functions for AlloyDB: ai.classify and ai.extract · Google Search gets a major …</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">15 Top-Meldungen</span>
-      <span class="pill pill-w">23 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW46.html">
-  <div class="archive-kw">46</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 46 &middot; 2026</div>
-    <div class="archive-summary">Bringing conversational analytics to Gemini with Agentic Data Cloud connectors · Expedia Goes Live on Muse, but Its AI Wins Are Inside Its Own Apps · New capabilities to power agen…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">13 Top-Meldungen</span>
-      <span class="pill pill-w">23 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW45.html">
-  <div class="archive-kw">45</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 45 &middot; 2026</div>
-    <div class="archive-summary">Profit in the Details: How Smarter Purchasing Is Boosting Hotel Margins · Balancing the Plate: Four Pillars of Hotel F&amp;B Success · The New Growth Playbook: Why Conversions Are Winn…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">15 Top-Meldungen</span>
-      <span class="pill pill-w">23 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW44.html">
-  <div class="archive-kw">44</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 44 &middot; 2026</div>
-    <div class="archive-summary">Google Cloud expands model choice and flexibility, bringing OpenAI models to customers · Introducing Agent Compute Engine and expanded agent governance · Google Cloud and NVIDIA ex…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">17 Top-Meldungen</span>
-      <span class="pill pill-w">22 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW43.html">
-  <div class="archive-kw">43</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 43 &middot; 2026</div>
-    <div class="archive-summary">Gemini 4 Argon available on Google Cloud, built to help solve your business’ hardest problems · Today's Winning F&amp;B Recipe: One Part Discipline, One Part Creativity · Day 0 support…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">10 Top-Meldungen</span>
-      <span class="pill pill-w">30 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW42.html">
-  <div class="archive-kw">42</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 42 &middot; 2026</div>
-    <div class="archive-summary">Welcome to Gemini at Work 2026: Introducing the Gemini agent · Google Cloud introduces the Gemini agent. · India Is Now Skyscanner’s Biggest Market, and Nearly Half Its Searches Go…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">14 Top-Meldungen</span>
-      <span class="pill pill-w">17 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW41.html">
-  <div class="archive-kw">41</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 41 &middot; 2026</div>
-    <div class="archive-summary">2027 Budget Crunch: Unlocking Hidden Revenue Streams Across the Hotel Asset · What’s new in AI infrastructure and orchestration in September · Announcing Spanner queues: Transactio…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">13 Top-Meldungen</span>
-      <span class="pill pill-w">28 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW40.html">
-  <div class="archive-kw">40</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 40 &middot; 2026</div>
-    <div class="archive-summary">Best practices guide for customizing Gemini models via Reinforcement Learning (RL) · From Room Service to Heavy Lifting. Meet Your New Coworkers. · Unifocus Claira: Workforce Manag…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">16 Top-Meldungen</span>
-      <span class="pill pill-w">27 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW39.html">
-  <div class="archive-kw">39</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 39 &middot; 2026</div>
-    <div class="archive-summary">Beyond Clean and Repaired: How Housekeeping and Maintenance Data Drive Profitability and Efficiency · Agent-ready analytics: Unlocking insights with BigQuery augmented analytics · …</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">11 Top-Meldungen</span>
-      <span class="pill pill-w">32 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW38.html">
-  <div class="archive-kw">38</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 38 &middot; 2026</div>
-    <div class="archive-summary">Google is a Leader in the 2026 Gartner® Magic Quadrant™ for Enterprise AI Assistants · New Research: 5 Revenue Moves to Make Amid Market Uncertainty · Canadian Travel to the U.S. G…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">10 Top-Meldungen</span>
-      <span class="pill pill-w">21 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW37.html">
-  <div class="archive-kw">37</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 37 &middot; 2026</div>
-    <div class="archive-summary">The New Travel Loyalty Leaders Aren’t Hotels or Airlines — They’re Banks · Could AI Agents Turn the Time Between Trips Into a Revenue Channel? · Introducing TabFM in BigQuery: Pred…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">15 Top-Meldungen</span>
-      <span class="pill pill-w">24 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW36.html">
-  <div class="archive-kw">36</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 36 &middot; 2026</div>
-    <div class="archive-summary">Empowering autonomous agents with advanced security governance · 3 new ways to plan and book travel in Search · What Hotelbeds’ Shrinking Margins Mean for Hotel Distribution</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">14 Top-Meldungen</span>
-      <span class="pill pill-w">21 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW35.html">
-  <div class="archive-kw">35</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 35 &middot; 2026</div>
-    <div class="archive-summary">Travel’s AI Reckoning Has Arrived · Google Just Bought Spirit’s Data for $10 Million and Got a Steal · Personalize the content you see on Search, Discover, and News</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">11 Top-Meldungen</span>
-      <span class="pill pill-w">20 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW34.html">
-  <div class="archive-kw">34</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 34 &middot; 2026</div>
-    <div class="archive-summary">Reduce energy costs without compromising comfort · Introducing Gemini 3.7 Flash · Overseas Travel to the U.S. Has Fallen for Four Straight Months — Despite the World Cup</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">11 Top-Meldungen</span>
-      <span class="pill pill-w">18 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW33.html">
-  <div class="archive-kw">33</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 33 &middot; 2026</div>
-    <div class="archive-summary">Google Confirms Agentic Hotel Booking Is Now in Testing · Google Brings Agentic AI to Ask Maps Hotel Search · Your agentic summer: No-cost lessons from Google experts to build and …</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">14 Top-Meldungen</span>
-      <span class="pill pill-w">23 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW32.html">
-  <div class="archive-kw">32</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 32 &middot; 2026</div>
-    <div class="archive-summary">AI Is Deciding Which Hotels Get Considered — Hospitality Revenue Leaders Need a Budget Response · The borderless Lakehouse: Bring AWS, Databricks and Snowflake data to your AI agen…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">20 Top-Meldungen</span>
-      <span class="pill pill-w">17 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW31.html">
-  <div class="archive-kw">31</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 31 &middot; 2026</div>
-    <div class="archive-summary">Introducing Gemini 3.6 Flash, 3.5 Flash-Lite, and 3.5 Flash Cyber · China’s $770 Million Crackdown on Trip.com Is Really About Platform Power · Your AI agents are ready. Is your da…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">12 Top-Meldungen</span>
-      <span class="pill pill-w">20 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW30.html">
-  <div class="archive-kw">30</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 30 &middot; 2026</div>
-    <div class="archive-summary">What’s Next for Hotel Operations and AI Adoption? · The Travel Industry Was Banking on a World Cup Windfall. Here’s What the Numbers Show. · Allegiant, Long an OTA Holdout, Signs a…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">12 Top-Meldungen</span>
-      <span class="pill pill-w">26 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW29.html">
-  <div class="archive-kw">29</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 29 &middot; 2026</div>
-    <div class="archive-summary">Google Cloud named Leader in the 2026 Gartner® Magic Quadrant™ for AI Infrastructure · Report: 83% of organizations need to upgrade their infrastructure to support agentic AI · Boo…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">11 Top-Meldungen</span>
-      <span class="pill pill-w">25 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW28.html">
-  <div class="archive-kw">28</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 28 &middot; 2026</div>
-    <div class="archive-summary">Extended-Stay Demand Hits a Four-Year High as Supply Pipeline Thins · The Tech Behind Optimization: AI in Hotels · The New Procurement Playbook: How Hotels Are Protecting Margins i…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">17 Top-Meldungen</span>
-      <span class="pill pill-w">27 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW27.html">
-  <div class="archive-kw">27</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 27 &middot; 2026</div>
-    <div class="archive-summary">India’s Next Hotel Boom Is Being Built by Companies That Don’t Run Hotels · Fewer Flights, Higher Fares, More Travelers: The July 4 Squeeze · Local Storytelling Drives Differentiat…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">14 Top-Meldungen</span>
-      <span class="pill pill-w">23 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW26.html">
-  <div class="archive-kw">26</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 26 &middot; 2026</div>
-    <div class="archive-summary">AI Is Eroding the OTA’s First-Click Advantage — Here’s How Hotels Can Win It Back · Agent Factory Recap:  100X engineering with AI agents in Google Antigravity 2.0 · What’s new in …</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">9 Top-Meldungen</span>
-      <span class="pill pill-w">23 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW25.html">
-  <div class="archive-kw">25</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 25 &middot; 2026</div>
-    <div class="archive-summary">Hotels Spent $100 Million Fighting OTAs. Did It Actually Work? · Claude Fable 5: Available on Google Cloud · Travelport Launches TripServices to Power AI Travel Booking</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">14 Top-Meldungen</span>
-      <span class="pill pill-w">19 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW24.html">
-  <div class="archive-kw">24</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 24 &middot; 2026</div>
-    <div class="archive-summary">Connecting AI agents with unstructured data using Google Cloud Storage MCP Servers · The Verdict: Travel’s AI Race Has an Operating Problem · Extras, Reimagined: How Amenities Are …</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">13 Top-Meldungen</span>
-      <span class="pill pill-w">26 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW23.html">
-  <div class="archive-kw">23</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 23 &middot; 2026</div>
-    <div class="archive-summary">How AI Became the Reason Not to Buy the World’s Largest Corporate Travel Company · 9 demos of Gemini Omni and Gemini 3.5 in action · Developer's guide to Gemini Enterprise and A2UI…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">11 Top-Meldungen</span>
-      <span class="pill pill-w">24 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW22.html">
-  <div class="archive-kw">22</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 22 &middot; 2026</div>
-    <div class="archive-summary">Airbnb Is Becoming a Real OTA · HM's 2026 Voice of the Owner Survey · B2A? AI Agents Are Travel’s New Audience — And They Don’t Care About Brands</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">20 Top-Meldungen</span>
-      <span class="pill pill-w">24 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW21.html">
-  <div class="archive-kw">21</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 21 &middot; 2026</div>
-    <div class="archive-summary">Extreme Day Trips: Climate Costs and a Debate the Travel Industry Can’t Avoid · The power of LLMs on your data, more than two orders of magnitude faster and cheaper · SAP SAPPHIRE …</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">16 Top-Meldungen</span>
-      <span class="pill pill-w">26 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW20.html">
-  <div class="archive-kw">20</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 20 &middot; 2026</div>
-    <div class="archive-summary">Higher Fuel Costs + Spirit’s End = Higher Fares · Middle East Instability Is Sending Summer Travelers to Spain and the Caribbean, Meliá Says · Indian Online Travel Companies Are Do…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">16 Top-Meldungen</span>
-      <span class="pill pill-w">27 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW19.html">
-  <div class="archive-kw">19</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 19 &middot; 2026</div>
-    <div class="archive-summary">The Fight for Control of Online Travel Has Started · Luxury Brands Have Been Marketing to Humans. But Their Next Booking May Be AI. · What Google Cloud announced in AI this month</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">18 Top-Meldungen</span>
-      <span class="pill pill-w">24 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW18.html">
-  <div class="archive-kw">18</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 18 &middot; 2026</div>
-    <div class="archive-summary">Day 2 at Google Cloud Next: A marathon developer keynote · Level Up Your Agents: Announcing Google's Official Skills Repository · Google Cloud Uses Travel to Show What Agentic AI C…</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">29 Top-Meldungen</span>
-      <span class="pill pill-w">16 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW17.html">
-  <div class="archive-kw">17</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 17 &middot; 2026</div>
-    <div class="archive-summary">New Research: Why Hotel Loyalty Is No Longer Just a Marketing Tool · Claude Opus 4.7 on Vertex AI · Google Now Tracks Individual Hotel Prices</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">13 Top-Meldungen</span>
-      <span class="pill pill-w">31 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a><a class="archive-row" href="weekly-reviews/2026-KW16.html">
-  <div class="archive-kw">16</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW 16 &middot; 2026</div>
-    <div class="archive-summary">Claude Opus 4.7 on Vertex AI · SiteMinder Wants Hotels to Show Up When AI Does the Booking · How SAP Concur automates expense reporting with agentic AI</div>
-    <div class="archive-pills">
-      <span class="pill pill-k">21 Top-Meldungen</span>
-      <span class="pill pill-w">23 Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html">Hospitality <span>AI</span> Radar</a>
+  <nav><a href="index.html">Alle Ausgaben</a><a href="index.html#methode">So funktioniert's</a></nav>
+</div></header>
+<div class="hero"><div class="wrap">
+  <div class="kicker">Wöchentlicher Radar · Sinnvoll Gastro</div>
+  <h1>KI und Digitalisierung in Hotellerie und Gastronomie</h1>
+  <p class="meta" style="font-size:1.05rem;max-width:62ch">Jeden Montag: die wichtigsten Meldungen der Woche, eingeordnet für unsere Betriebe – mit konkreten nächsten Schritten und Ideen zum Testen.</p>
+</div></div>
+<section><div class="wrap"><div class="latest">
+  <div class="kicker">Neueste Ausgabe · KW 50 · 2026</div>
+  <h2>Amadeus Nears Billion-Dollar Deal to Buy Hotel Revenue Management Leader Ideas: Scoop · Capital One Acquired AI Travel Startup Outfit Labs: Scoop · Add a knowledge and context layer to Gemini with the Neo4j Agent</h2>
+  
+  
+  <a class="btn" href="weekly-reviews/2026-KW50.html">Ganze Ausgabe lesen →</a>
+</div></div></section>
+<section><div class="wrap">
+  <div class="sec-h"><h2>Alle Ausgaben</h2><span class="count">35</span></div>
+  <a class="issue" href="weekly-reviews/2026-KW50.html">
+  <div class="kw">50<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 50</div>
+  <div class="s">Amadeus Nears Billion-Dollar Deal to Buy Hotel Revenue Management Leader Ideas: Scoop · Capital One Acquired AI Travel Startup Outfit Labs: Scoop · Add a knowledge and co</div></div>
+  <div class="n">13 Top · 32 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW49.html">
+  <div class="kw">49<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 49</div>
+  <div class="s">Travel Brands’ 2027 Plans: AI Efficiency, Human Judgment, and Shifting Customer Behavior · Govern AI agents on GKE: a deep dive into Gemini platform agent governance · Vo</div></div>
+  <div class="n">11 Top · 13 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW48.html">
+  <div class="kw">48<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 48</div>
+  <div class="s">Introducing Gemini 4 Neon · Helping our partners market smarter, together, with Gemini · A more tailored Google Search that’s uniquely yours</div></div>
+  <div class="n">13 Top · 28 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW47.html">
+  <div class="kw">47<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 47</div>
+  <div class="s">GTIG AI Threat Tracker: Agentic Threat Activity Crosses a Significant Threshold · Introducing new AI functions for AlloyDB: ai.classify and ai.extract · Google Search get</div></div>
+  <div class="n">15 Top · 23 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW46.html">
+  <div class="kw">46<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 46</div>
+  <div class="s">Bringing conversational analytics to Gemini with Agentic Data Cloud connectors · Expedia Goes Live on Muse, but Its AI Wins Are Inside Its Own Apps · New capabilities to </div></div>
+  <div class="n">13 Top · 23 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW45.html">
+  <div class="kw">45<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 45</div>
+  <div class="s">Profit in the Details: How Smarter Purchasing Is Boosting Hotel Margins · Balancing the Plate: Four Pillars of Hotel F&amp;B Success · The New Growth Playbook: Why Conversion</div></div>
+  <div class="n">15 Top · 23 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW44.html">
+  <div class="kw">44<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 44</div>
+  <div class="s">Google Cloud expands model choice and flexibility, bringing OpenAI models to customers · Introducing Agent Compute Engine and expanded agent governance · Google Cloud and</div></div>
+  <div class="n">17 Top · 22 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW43.html">
+  <div class="kw">43<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 43</div>
+  <div class="s">Gemini 4 Argon available on Google Cloud, built to help solve your business’ hardest problems · Today&#x27;s Winning F&amp;B Recipe: One Part Discipline, One Part Creativity · Day</div></div>
+  <div class="n">10 Top · 30 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW42.html">
+  <div class="kw">42<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 42</div>
+  <div class="s">Welcome to Gemini at Work 2026: Introducing the Gemini agent · Google Cloud introduces the Gemini agent. · India Is Now Skyscanner’s Biggest Market, and Nearly Half Its S</div></div>
+  <div class="n">14 Top · 17 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW41.html">
+  <div class="kw">41<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 41</div>
+  <div class="s">2027 Budget Crunch: Unlocking Hidden Revenue Streams Across the Hotel Asset · What’s new in AI infrastructure and orchestration in September · Announcing Spanner queues: </div></div>
+  <div class="n">13 Top · 28 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW40.html">
+  <div class="kw">40<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 40</div>
+  <div class="s">Best practices guide for customizing Gemini models via Reinforcement Learning (RL) · From Room Service to Heavy Lifting. Meet Your New Coworkers. · Unifocus Claira: Workf</div></div>
+  <div class="n">16 Top · 27 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW39.html">
+  <div class="kw">39<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 39</div>
+  <div class="s">Beyond Clean and Repaired: How Housekeeping and Maintenance Data Drive Profitability and Efficiency · Agent-ready analytics: Unlocking insights with BigQuery augmented an</div></div>
+  <div class="n">11 Top · 32 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW38.html">
+  <div class="kw">38<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 38</div>
+  <div class="s">Google is a Leader in the 2026 Gartner® Magic Quadrant™ for Enterprise AI Assistants · New Research: 5 Revenue Moves to Make Amid Market Uncertainty · Canadian Travel to </div></div>
+  <div class="n">10 Top · 21 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW37.html">
+  <div class="kw">37<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 37</div>
+  <div class="s">The New Travel Loyalty Leaders Aren’t Hotels or Airlines — They’re Banks · Could AI Agents Turn the Time Between Trips Into a Revenue Channel? · Introducing TabFM in BigQ</div></div>
+  <div class="n">15 Top · 24 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW36.html">
+  <div class="kw">36<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 36</div>
+  <div class="s">Empowering autonomous agents with advanced security governance · 3 new ways to plan and book travel in Search · What Hotelbeds’ Shrinking Margins Mean for Hotel Distribut</div></div>
+  <div class="n">14 Top · 21 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW35.html">
+  <div class="kw">35<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 35</div>
+  <div class="s">Travel’s AI Reckoning Has Arrived · Google Just Bought Spirit’s Data for $10 Million and Got a Steal · Personalize the content you see on Search, Discover, and News</div></div>
+  <div class="n">11 Top · 20 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW34.html">
+  <div class="kw">34<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 34</div>
+  <div class="s">Reduce energy costs without compromising comfort · Introducing Gemini 3.7 Flash · Overseas Travel to the U.S. Has Fallen for Four Straight Months — Despite the World Cup</div></div>
+  <div class="n">11 Top · 18 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW33.html">
+  <div class="kw">33<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 33</div>
+  <div class="s">Google Confirms Agentic Hotel Booking Is Now in Testing · Google Brings Agentic AI to Ask Maps Hotel Search · Your agentic summer: No-cost lessons from Google experts to </div></div>
+  <div class="n">14 Top · 23 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW32.html">
+  <div class="kw">32<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 32</div>
+  <div class="s">AI Is Deciding Which Hotels Get Considered — Hospitality Revenue Leaders Need a Budget Response · The borderless Lakehouse: Bring AWS, Databricks and Snowflake data to yo</div></div>
+  <div class="n">20 Top · 17 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW31.html">
+  <div class="kw">31<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 31</div>
+  <div class="s">Introducing Gemini 3.6 Flash, 3.5 Flash-Lite, and 3.5 Flash Cyber · China’s $770 Million Crackdown on Trip.com Is Really About Platform Power · Your AI agents are ready. </div></div>
+  <div class="n">12 Top · 20 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW30.html">
+  <div class="kw">30<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 30</div>
+  <div class="s">What’s Next for Hotel Operations and AI Adoption? · The Travel Industry Was Banking on a World Cup Windfall. Here’s What the Numbers Show. · Allegiant, Long an OTA Holdou</div></div>
+  <div class="n">12 Top · 26 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW29.html">
+  <div class="kw">29<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 29</div>
+  <div class="s">Google Cloud named Leader in the 2026 Gartner® Magic Quadrant™ for AI Infrastructure · Report: 83% of organizations need to upgrade their infrastructure to support agenti</div></div>
+  <div class="n">11 Top · 25 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW28.html">
+  <div class="kw">28<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 28</div>
+  <div class="s">Extended-Stay Demand Hits a Four-Year High as Supply Pipeline Thins · The Tech Behind Optimization: AI in Hotels · The New Procurement Playbook: How Hotels Are Protecting</div></div>
+  <div class="n">17 Top · 27 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW27.html">
+  <div class="kw">27<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 27</div>
+  <div class="s">India’s Next Hotel Boom Is Being Built by Companies That Don’t Run Hotels · Fewer Flights, Higher Fares, More Travelers: The July 4 Squeeze · Local Storytelling Drives Di</div></div>
+  <div class="n">14 Top · 23 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW26.html">
+  <div class="kw">26<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 26</div>
+  <div class="s">AI Is Eroding the OTA’s First-Click Advantage — Here’s How Hotels Can Win It Back · Agent Factory Recap:  100X engineering with AI agents in Google Antigravity 2.0 · What</div></div>
+  <div class="n">9 Top · 23 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW25.html">
+  <div class="kw">25<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 25</div>
+  <div class="s">Hotels Spent $100 Million Fighting OTAs. Did It Actually Work? · Claude Fable 5: Available on Google Cloud · Travelport Launches TripServices to Power AI Travel Booking</div></div>
+  <div class="n">14 Top · 19 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW24.html">
+  <div class="kw">24<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 24</div>
+  <div class="s">Connecting AI agents with unstructured data using Google Cloud Storage MCP Servers · The Verdict: Travel’s AI Race Has an Operating Problem · Extras, Reimagined: How Amen</div></div>
+  <div class="n">13 Top · 26 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW23.html">
+  <div class="kw">23<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 23</div>
+  <div class="s">How AI Became the Reason Not to Buy the World’s Largest Corporate Travel Company · 9 demos of Gemini Omni and Gemini 3.5 in action · Developer&#x27;s guide to Gemini Enterpris</div></div>
+  <div class="n">11 Top · 24 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW22.html">
+  <div class="kw">22<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 22</div>
+  <div class="s">Airbnb Is Becoming a Real OTA · HM&#x27;s 2026 Voice of the Owner Survey · B2A? AI Agents Are Travel’s New Audience — And They Don’t Care About Brands</div></div>
+  <div class="n">20 Top · 24 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW21.html">
+  <div class="kw">21<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 21</div>
+  <div class="s">Extreme Day Trips: Climate Costs and a Debate the Travel Industry Can’t Avoid · The power of LLMs on your data, more than two orders of magnitude faster and cheaper · SAP</div></div>
+  <div class="n">16 Top · 26 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW20.html">
+  <div class="kw">20<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 20</div>
+  <div class="s">Higher Fuel Costs + Spirit’s End = Higher Fares · Middle East Instability Is Sending Summer Travelers to Spain and the Caribbean, Meliá Says · Indian Online Travel Compan</div></div>
+  <div class="n">16 Top · 27 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW19.html">
+  <div class="kw">19<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 19</div>
+  <div class="s">The Fight for Control of Online Travel Has Started · Luxury Brands Have Been Marketing to Humans. But Their Next Booking May Be AI. · What Google Cloud announced in AI th</div></div>
+  <div class="n">18 Top · 24 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW18.html">
+  <div class="kw">18<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 18</div>
+  <div class="s">Day 2 at Google Cloud Next: A marathon developer keynote · Level Up Your Agents: Announcing Google&#x27;s Official Skills Repository · Google Cloud Uses Travel to Show What Ag</div></div>
+  <div class="n">29 Top · 16 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW17.html">
+  <div class="kw">17<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 17</div>
+  <div class="s">New Research: Why Hotel Loyalty Is No Longer Just a Marketing Tool · Claude Opus 4.7 on Vertex AI · Google Now Tracks Individual Hotel Prices</div></div>
+  <div class="n">13 Top · 31 Beobachten</div>
+</a><a class="issue" href="weekly-reviews/2026-KW16.html">
+  <div class="kw">16<small>KW 2026</small></div>
+  <div><div class="t">Ausgabe KW 16</div>
+  <div class="s">Claude Opus 4.7 on Vertex AI · SiteMinder Wants Hotels to Show Up When AI Does the Booking · How SAP Concur automates expense reporting with agentic AI</div></div>
+  <div class="n">21 Top · 23 Beobachten</div>
 </a>
-</div>
-<footer>
-  <span class="footer-brand">Hospitality AI Watch</span>
-  <div class="footer-links">
-    <a href="#">Automatisch generiert &middot; jeden Montag</a>
-    <a href="https://github.com/Nocturner1/hospitality-radar">GitHub</a>
+</div></section>
+<section id="methode"><div class="wrap">
+  <div class="sec-h"><h2>So funktioniert der Radar</h2></div>
+  <div class="notes">
+    <div class="note"><h3>1 · Sammeln</h3><p>Rund 30 Quellen: Schweizer Branchenmedien (htr, HotellerieSuisse, GastroSuisse), internationale Fachmedien, Anbieter wie Mews und gezielte Suchen zu KI, Agentic Booking und Recht.</p></div>
+    <div class="note"><h3>2 · Filtern</h3><p>Duplikate und bereits gemeldete Themen fliegen raus. Ein Vorfilter verlangt Branchen- und Technikbezug, damit allgemeine Tech-News den Radar nicht füllen.</p></div>
+    <div class="note"><h3>3 · Bewerten</h3><p>Eine KI bewertet jede Meldung aus Sicht von Sinnvoll Gastro: Relevanz, Umsetzbarkeit in 90 Tagen, Wirkung, Neuigkeit und Belastbarkeit. Das Profil steht in <code>prompts/profil.md</code>.</p></div>
   </div>
-</footer>
+</div></section>
+<footer><div class="wrap">
+  <span>Hospitality AI Radar · automatisch erstellt, jeden Montag · Sinnvoll Gastro, Sales &amp; Marketing</span>
+  <span>Alle Angaben ohne Gewähr – Originalquellen prüfen</span>
+</div></footer>
+
 </body>
 </html>

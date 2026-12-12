@@ -1,494 +1,406 @@
 """
-Generiert die öffentliche Website:
-  index.html                        – Übersicht aller Ausgaben
-  weekly-reviews/YYYY-KWNN.html     – Einzelne Wochenausgabe
+Schreibt die Wochenseite (HTML + Markdown), speichert die Daten und baut die Startseite neu.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import logging
-from datetime import datetime, timezone
+import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from config import BEREICHE, SITE_SUBTITLE, SITE_TITLE, THEMEN
+
 logger = logging.getLogger(__name__)
-ScoredItem = dict[str, Any]
-REPO_ROOT = Path(__file__).parent
 
-# ---------------------------------------------------------------------------
-# Shared CSS
-# ---------------------------------------------------------------------------
+ROOT = Path(__file__).parent
+DATA = ROOT / "data"
+DIGESTS = DATA / "digests"
+REVIEWS = ROOT / "weekly-reviews"
+MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+          "September", "Oktober", "November", "Dezember"]
 
-FONTS = (
-    '<link rel="preconnect" href="https://fonts.googleapis.com">'
-    '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900'
-    '&family=Playfair+Display:ital,wght@0,700;0,800;1,700&display=swap" rel="stylesheet">'
-)
-
-CSS = """
-:root{
-  --bg:#09090f;--surface:#0f1117;--surface2:#161923;
-  --border:rgba(255,255,255,0.06);--border2:rgba(255,255,255,0.12);
-  --text:#e8eaf0;--muted:#6b7280;--subtle:#374151;
-  --accent:#c9a84c;--accent2:#e8c96d;
-  --blue:#3b82f6;--indigo:#818cf8;--teal:#14b8a6;
-}
-*{box-sizing:border-box;margin:0;padding:0;}
-html{scroll-behavior:smooth;}
-body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;line-height:1.65;-webkit-font-smoothing:antialiased;}
-a{color:inherit;text-decoration:none;}
-
-/* NAV */
-nav{position:sticky;top:0;z-index:100;background:rgba(9,9,15,0.92);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);padding:0 40px;display:flex;align-items:center;justify-content:space-between;height:52px;}
-.nav-left{display:flex;align-items:center;gap:12px;}
-.nav-logo{font-size:0.78rem;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:var(--text);}
-.nav-sep{width:1px;height:16px;background:var(--border2);}
-.nav-edition{font-size:0.72rem;color:var(--muted);letter-spacing:0.5px;}
-.nav-live{display:flex;align-items:center;gap:6px;font-size:0.65rem;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--accent);}
-.nav-live-dot{width:5px;height:5px;border-radius:50%;background:var(--accent);animation:blink 2.5s ease-in-out infinite;}
-@keyframes blink{0%,100%{opacity:1;}50%{opacity:0.2;}}
-
-/* MASTHEAD */
-.masthead{border-bottom:1px solid var(--border);padding:56px 40px 48px;max-width:1120px;margin:0 auto;display:grid;grid-template-columns:1fr 200px;gap:60px;align-items:end;}
-.masthead-kicker{font-size:0.68rem;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--accent);margin-bottom:20px;}
-.masthead h1{font-family:'Playfair Display',serif;font-size:clamp(2.8rem,5vw,4.2rem);font-weight:800;line-height:1.05;letter-spacing:-1.5px;color:var(--text);}
-.masthead h1 i{font-style:italic;color:var(--accent);}
-.masthead-desc{margin-top:20px;font-size:0.92rem;color:var(--muted);line-height:1.7;max-width:520px;font-weight:400;}
-.masthead-meta{margin-top:32px;display:flex;align-items:center;gap:28px;}
-.meta-item{text-align:left;}
-.meta-num{font-size:1.6rem;font-weight:800;color:var(--text);line-height:1;font-variant-numeric:tabular-nums;}
-.meta-label{font-size:0.62rem;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-top:3px;}
-.meta-div{width:1px;height:36px;background:var(--border2);}
-.kw-block{text-align:right;}
-.kw-num{font-family:'Playfair Display',serif;font-size:5rem;font-weight:800;line-height:1;color:var(--accent);letter-spacing:-3px;}
-.kw-label{font-size:0.6rem;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:var(--muted);margin-top:4px;}
-
-/* SECTION RULE */
-.section-rule{max-width:1120px;margin:40px auto 28px;padding:0 40px;display:flex;align-items:center;gap:0;}
-.section-rule-label{font-size:0.6rem;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:var(--muted);padding-right:20px;white-space:nowrap;}
-.section-rule-line{flex:1;height:1px;background:var(--border);}
-.section-rule-accent{flex:0 0 40px;height:1px;background:var(--accent);}
-
-/* STORY GRID */
-.story-grid{max-width:1120px;margin:0 auto 2px;padding:0 40px;display:grid;grid-template-columns:1.4fr 1fr;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden;}
-.story-card{background:var(--surface);padding:32px 36px;transition:background 0.15s;cursor:pointer;}
-.story-card:hover{background:var(--surface2);}
-.story-card.lead{padding:40px 44px;}
-.story-right{display:grid;grid-template-rows:1fr 1fr;gap:1px;background:var(--border);}
-
-.card-tag{font-size:0.58rem;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;margin-bottom:14px;}
-.tag-agent{color:#818cf8;}.tag-ai{color:#38bdf8;}.tag-dist{color:#34d399;}
-.tag-revenue{color:var(--accent2);}.tag-guest{color:#f472b6;}
-.tag-industry{color:var(--muted);}.tag-ops{color:#fb923c;}.tag-mkt{color:#c084fc;}.tag-crm{color:#f472b6;}.tag-other{color:var(--muted);}
-
-.card-source{font-size:0.65rem;font-weight:500;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;}
-.card-headline{font-family:'Playfair Display',serif;font-size:1.2rem;font-weight:700;line-height:1.35;color:var(--text);margin-bottom:12px;}
-.story-card.lead .card-headline{font-size:1.55rem;}
-.card-deck{font-size:0.83rem;color:#9ca3af;line-height:1.65;}
-.card-rule{height:1px;background:var(--border);margin:18px 0;}
-.card-headline-link{color:inherit;text-decoration:none;}
-.card-headline-link:hover{color:var(--accent2);}
-.card-action{font-size:0.75rem;color:var(--muted);font-weight:400;line-height:1.55;margin-bottom:8px;}
-.card-link{font-size:0.72rem;color:var(--accent);font-weight:600;letter-spacing:0.3px;display:inline-block;}
-.card-link:hover{color:var(--accent2);}
-
-/* STORY ROW (3-col) */
-.story-row{max-width:1120px;margin:1px auto 0;padding:0 40px;display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-top:none;border-radius:0 0 4px 4px;overflow:hidden;}
-.story-row .story-card{padding:24px 28px;}
-.story-row .card-headline{font-size:0.95rem;}
-
-/* BODY LAYOUT */
-.body-grid{max-width:1120px;margin:0 auto;padding:0 40px 80px;display:grid;grid-template-columns:1fr 280px;gap:40px;}
-
-/* SUMMARY */
-.block-label{font-size:0.58rem;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:var(--muted);padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid var(--border);}
-.summary-para{font-size:0.97rem;line-height:1.85;color:#d1d5db;font-weight:400;}
-.summary-para strong{color:var(--text);font-weight:600;}
-.summary-block{margin-bottom:40px;}
-
-/* TOOLS */
-.tools-block{margin-bottom:40px;}
-.tool-row{display:flex;gap:16px;padding:14px 0;border-bottom:1px solid var(--border);font-size:0.84rem;color:#9ca3af;align-items:flex-start;}
-.tool-row:first-of-type{border-top:1px solid var(--border);}
-.tool-index{font-size:0.65rem;font-weight:700;color:var(--accent);min-width:18px;padding-top:2px;letter-spacing:0.5px;}
-
-/* SIDEBAR */
-.sidebar{padding-top:40px;}
-.sidebar-block{margin-bottom:36px;}
-.agent-block{border:1px solid rgba(129,140,248,0.2);border-radius:4px;padding:24px;background:rgba(129,140,248,0.04);margin-bottom:36px;}
-.agent-label{font-size:0.58rem;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#818cf8;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid rgba(129,140,248,0.15);}
-.agent-text{font-size:0.82rem;line-height:1.75;color:#9ca3af;}
-
-.exp-row{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);font-size:0.82rem;color:#9ca3af;line-height:1.55;}
-.exp-row:first-of-type{border-top:1px solid var(--border);}
-.exp-n{font-size:0.72rem;font-weight:700;color:var(--accent);min-width:16px;padding-top:1px;}
-
-.watch-row{padding:14px 0 14px 14px;border-bottom:1px solid var(--border);border-left:1px solid var(--accent);}
-.watch-row:first-of-type{border-top:1px solid var(--border);}
-.watch-title{font-size:0.82rem;font-weight:600;color:var(--text);margin-bottom:5px;}
-.watch-link{color:var(--text);text-decoration:none;}
-.watch-link:hover{color:var(--accent2);}
-.watch-text{font-size:0.75rem;color:var(--muted);line-height:1.55;}
-
-/* ARCHIVE */
-.archive-wrap{max-width:1120px;margin:0 auto 80px;padding:0 40px;}
-.archive-row{display:flex;align-items:center;gap:24px;padding:20px 0;border-bottom:1px solid var(--border);cursor:pointer;transition:opacity 0.15s;}
-.archive-row:first-of-type{border-top:1px solid var(--border);}
-.archive-row:hover{opacity:0.75;}
-.archive-kw{font-family:'Playfair Display',serif;font-size:1.4rem;font-weight:700;color:var(--accent);min-width:52px;letter-spacing:-0.5px;}
-.archive-body{flex:1;}
-.archive-title{font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:4px;}
-.archive-summary{font-size:0.78rem;color:var(--muted);line-height:1.5;}
-.archive-pills{display:flex;gap:8px;margin-top:8px;}
-.pill{font-size:0.62rem;font-weight:600;letter-spacing:0.5px;padding:2px 8px;border-radius:2px;}
-.pill-k{background:rgba(52,211,153,0.1);color:#34d399;border:1px solid rgba(52,211,153,0.2);}
-.pill-w{background:rgba(201,168,76,0.1);color:var(--accent);border:1px solid rgba(201,168,76,0.2);}
-.archive-arrow{color:var(--muted);font-size:0.9rem;}
-
-/* INDEX MASTHEAD */
-.index-masthead{border-bottom:1px solid var(--border);padding:64px 40px 56px;max-width:1120px;margin:0 auto;}
-.index-masthead h1{font-family:'Playfair Display',serif;font-size:clamp(2.4rem,4vw,3.6rem);font-weight:800;line-height:1.1;letter-spacing:-1.5px;color:var(--text);margin-bottom:16px;}
-.index-masthead h1 i{font-style:italic;color:var(--accent);}
-.index-masthead p{font-size:0.94rem;color:var(--muted);line-height:1.7;max-width:560px;}
-
-/* FOOTER */
-footer{border-top:1px solid var(--border);padding:28px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
-.footer-brand{font-size:0.65rem;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:var(--muted);}
-.footer-links{display:flex;gap:20px;}
-.footer-links a{font-size:0.72rem;color:var(--muted);}
-.footer-links a:hover{color:var(--text);}
-
-@media(max-width:768px){
-  nav,.masthead,.section-rule,.story-grid,.story-row,.body-grid,.archive-wrap,.index-masthead,footer{padding-left:20px;padding-right:20px;}
-  .masthead{grid-template-columns:1fr;gap:24px;}
-  .story-grid,.story-row{grid-template-columns:1fr;}
-  .story-right{grid-template-rows:unset;}
-  .body-grid{grid-template-columns:1fr;}
-}
-"""
-
-# Category → display tag + CSS class
-CAT_MAP = {
-    "agent_booking":      ("Agent Booking",        "tag-agent"),
-    "ai_platforms":       ("AI Platforms",          "tag-ai"),
-    "distribution":       ("Distribution",          "tag-dist"),
-    "revenue":            ("Revenue Management",    "tag-revenue"),
-    "guest_communication":("Guest Communication",   "tag-guest"),
-    "operations":         ("Operations",            "tag-ops"),
-    "marketing":          ("Marketing",             "tag-mkt"),
-    "crm":                ("CRM",                   "tag-crm"),
-    "industry_news":      ("Industry News",         "tag-industry"),
-    "other":              ("Sonstiges",             "tag-other"),
-}
+Item = dict[str, Any]
 
 
-def _esc(s: str) -> str:
-    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+def e(value: Any) -> str:
+    return html.escape(str(value or ""), quote=True)
 
 
-def _tag_html(cat: str) -> str:
-    label, css = CAT_MAP.get(cat, ("Sonstiges", "tag-other"))
-    return f'<div class="card-tag {css}">{label}</div>'
+def safe_url(url: str) -> str:
+    return e(url) if re.match(r"^https?://", url or "") else "#"
 
 
-def _page(title: str, nav_edition: str, body: str) -> str:
+def de_date(iso: str) -> str:
+    try:
+        d = datetime.fromisoformat(iso)
+        return f"{d.day}. {MONTHS[d.month - 1]} {d.year}"
+    except (ValueError, TypeError):
+        return ""
+
+
+def short_date(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso).strftime("%d.%m.")
+    except (ValueError, TypeError):
+        return ""
+
+
+def page(title: str, body: str, depth: int, description: str = "", script: str = "") -> str:
+    up = "../" * depth
     return f"""<!DOCTYPE html>
-<html lang="de">
+<html lang="de-CH">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{_esc(title)} · Hospitality AI Watch</title>
-  {FONTS}
-  <style>{CSS}</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{e(title)}</title>
+<meta name="description" content="{e(description or SITE_SUBTITLE)}">
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="{up}assets/radar.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f2326'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23c8a96e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23c8a96e'/%3E%3C/svg%3E">
 </head>
 <body>
-<nav>
-  <div class="nav-left">
-    <span class="nav-logo"><a href="../index.html" style="color:inherit;">Hospitality AI Watch</a></span>
-    <span class="nav-sep"></span>
-    <span class="nav-edition">{_esc(nav_edition)}</span>
-  </div>
-  <div class="nav-live"><span class="nav-live-dot"></span> Wöchentlich</div>
-</nav>
+<header class="top"><div class="wrap">
+  <a class="brand" href="{up}index.html">Hospitality <span>AI</span> Radar</a>
+  <nav><a href="{up}index.html">Alle Ausgaben</a><a href="{up}index.html#methode">So funktioniert's</a></nav>
+</div></header>
 {body}
-<footer>
-  <span class="footer-brand">Hospitality AI Watch</span>
-  <div class="footer-links">
-    <a href="#">Automatisch generiert &middot; jeden Montag</a>
-    <a href="https://github.com/Nocturner1/hospitality-radar">GitHub</a>
-  </div>
-</footer>
+<footer><div class="wrap">
+  <span>{e(SITE_TITLE)} · automatisch erstellt, jeden Montag · Sinnvoll Gastro, Sales &amp; Marketing</span>
+  <span>Alle Angaben ohne Gewähr – Originalquellen prüfen</span>
+</div></footer>
+{script}
 </body>
-</html>"""
+</html>
+"""
 
 
 # ---------------------------------------------------------------------------
-# Digest page
+# Wochenseite
 # ---------------------------------------------------------------------------
 
-def _section_rule(label: str) -> str:
-    return f"""<div class="section-rule">
-  <div class="section-rule-accent"></div>
-  <span class="section-rule-label">&nbsp;&nbsp;{label}</span>
-  <div class="section-rule-line"></div>
-</div>"""
+def _tags(item: Item) -> str:
+    tags = [f'<span class="tag teal">{e(b)}</span>' for b in item.get("bereiche", [])]
+    horizon = item.get("zeithorizont", "")
+    if horizon == "jetzt":
+        tags.append('<span class="tag gold">Jetzt handeln</span>')
+    elif horizon:
+        tags.append(f'<span class="tag">{e(horizon)}</span>')
+    if item.get("aufwand"):
+        tags.append(f'<span class="tag">Aufwand {e(item["aufwand"])}</span>')
+    pct = int(min(5, item.get("score", 0)) / 5 * 100)
+    tags.append(f'<span class="score" title="Gesamtwertung">Wertung {item.get("score", 0):.1f}'
+                f'<span class="bar"><i style="width:{pct}%"></i></span></span>')
+    return "".join(tags)
 
 
-def _story_card(story: dict, lead: bool = False) -> str:
-    cls    = "story-card lead" if lead else "story-card"
-    url    = story.get("url", "")
-    action = story.get("action", "")
-    deck   = story.get("what_happened", "")
+def _card(item: Item, rank: int, einordnung: str) -> str:
+    publisher = item.get("publisher") or item.get("source")
+    also = item.get("also_in") or []
+    also_txt = f" · auch bei {e(', '.join(sorted(set(also))[:3]))}" if also else ""
+    orig = item["title"] if item["title"].strip().lower() != item["titel_de"].strip().lower() else ""
+    data_b = e("|".join(item.get("bereiche", [])))
+    return f"""<article class="card{' lead' if rank == 1 else ''}" data-bereiche="{data_b}">
+  <div class="head"><span class="rank">{rank:02d}</span><span class="thema">{e(THEMEN.get(item.get('thema'), 'Markt & Branche'))}</span>
+    <span>{e(publisher)} · {e(short_date(item.get('published_at', '')))}{also_txt}</span></div>
+  <h3><a href="{safe_url(item['url'])}" target="_blank" rel="noopener">{e(item['titel_de'])}</a></h3>
+  {f'<div class="orig">{e(orig)}</div>' if orig else ''}
+  <p>{e(item.get('summary_de'))}</p>
+  {f'<div class="einordnung">{e(einordnung)}</div>' if einordnung else ''}
+  {f'<p><span class="label">Für Sinnvoll:</span> {e(item.get("why_sinnvoll_de"))}</p>' if item.get('why_sinnvoll_de') else ''}
+  {f'<div class="next"><span>{e(item.get("action_de"))}</span></div>' if item.get('action_de') else ''}
+  <div class="foot">{_tags(item)}</div>
+</article>"""
 
-    # Headline – klickbar wenn URL vorhanden
-    title_escaped = _esc(story.get("title", ""))
-    if url:
-        headline_html = (
-            f'<a href="{url}" target="_blank" rel="noopener" class="card-headline-link">'
-            f'{title_escaped}</a>'
+
+def _experiments(digest: dict, by_id: dict[str, Item]) -> str:
+    exps = digest.get("experimente") or []
+    if not exps:
+        return ""
+    cards = []
+    for x in exps:
+        links = ", ".join(
+            f'<a href="{safe_url(by_id[q]["url"])}" target="_blank" rel="noopener">{e(by_id[q].get("publisher") or by_id[q]["source"])}</a>'
+            for q in x.get("quellen", []) if q in by_id
         )
-    else:
-        headline_html = title_escaped
-
-    # Unterer Bereich: Handlungshinweis + Direktlink
-    footer_parts = []
-    if action:
-        footer_parts.append(f'<div class="card-action">{_esc(action)}</div>')
-    if url:
-        footer_parts.append(
-            f'<a href="{url}" target="_blank" rel="noopener" class="card-link">Zum Artikel →</a>'
-        )
-    footer_html = ""
-    if footer_parts:
-        footer_html = '<div class="card-rule"></div>' + "".join(footer_parts)
-
-    return f"""<div class="{cls}">
-  <div class="card-source">{_esc(story.get('source', ''))}</div>
-  {_tag_html(story.get('category', 'other'))}
-  <div class="card-headline">{headline_html}</div>
-  <div class="card-deck">{_esc(deck)}</div>
-  {footer_html}
-</div>"""
+        cards.append(f"""<div class="exp" data-bereiche="{e(x.get('bereich', ''))}">
+  <div class="kicker">{e(x.get('bereich') or 'Experiment')}</div>
+  <h3>{e(x.get('titel'))}</h3>
+  <p>{e(x.get('beschreibung'))}</p>
+  <dl>
+    {f'<dt>Aufwand</dt><dd>{e(x.get("aufwand"))}</dd>' if x.get('aufwand') else ''}
+    {f'<dt>Erfolg</dt><dd>{e(x.get("messgroesse"))}</dd>' if x.get('messgroesse') else ''}
+    {f'<dt>Quelle</dt><dd>{links}</dd>' if links else ''}
+  </dl>
+</div>""")
+    return f"""<section><div class="wrap">
+  <div class="sec-h"><h2>Zum Testen in den nächsten 90 Tagen</h2></div>
+  <div class="exp-grid">{''.join(cards)}</div>
+</div></section>"""
 
 
-def generate_digest_html(digest: dict, scored_items: list[ScoredItem],
-                          week_id: str, week_label: str) -> str:
-    keep  = [i for i in scored_items if i.get("decision") == "keep"]
-    watch = [i for i in scored_items if i.get("decision") == "watch"]
-    year  = week_id[:4]
-    kw_short = week_label.replace("KW ", "").strip()
+def _notes(digest: dict) -> str:
+    boxes = []
+    if digest.get("agentic_booking"):
+        boxes.append(f'<div class="note"><h3>Agentic Booking &amp; AI-Suche</h3><p>{e(digest["agentic_booking"])}</p></div>')
+    if digest.get("recht"):
+        boxes.append(f'<div class="note"><h3>Recht &amp; Regulierung</h3><p>{e(digest["recht"])}</p></div>')
+    bereiche = digest.get("bereiche") or {}
+    out = ""
+    if boxes:
+        out += f'<section><div class="wrap"><div class="sec-h"><h2>Im Blick</h2></div><div class="notes">{"".join(boxes)}</div></div></section>'
+    if bereiche:
+        rows = "".join(f'<div data-bereiche="{e(b)}"><strong>{e(b)}</strong>{e(t)}</div>'
+                       for b, t in sorted(bereiche.items(), key=lambda kv: BEREICHE.index(kv[0])))
+        out += f'<section><div class="wrap"><div class="sec-h"><h2>Für die Bereiche</h2></div><div class="bereiche">{rows}</div></div></section>'
+    return out
 
-    # Enrich stories with category, source, url from scored_items
-    title_map = {i.get("title", "").lower(): i for i in scored_items}
-    stories = digest.get("top_stories", [])
-    for s in stories:
-        key = s.get("title", "").lower()
-        matched = title_map.get(key)
-        if matched:
-            if not s.get("category"):
-                s["category"] = matched.get("category", "other")
-            if not s.get("source"):
-                s["source"] = matched.get("source", "")
-            if not s.get("url"):
-                s["url"] = matched.get("url", "")
 
-    # ── MASTHEAD ──────────────────────────────────────────────────────────────
-    masthead = f"""<div class="masthead">
-  <div>
-    <div class="masthead-kicker">Wöchentlicher Radar &middot; AI &amp; Automatisierung</div>
-    <h1>Hospitality<br><i>AI Watch</i></h1>
-    <p class="masthead-desc">Kuratierte Meldungen zu künstlicher Intelligenz, Buchungstechnologie und strategischen Entwicklungen für Entscheider in Hotels, Hotelgruppen und Travel-Tech-Teams.</p>
-    <div class="masthead-meta">
-      <div class="meta-item">
-        <div class="meta-num">{len(keep)}</div>
-        <div class="meta-label">Top-Meldungen</div>
-      </div>
-      <div class="meta-div"></div>
-      <div class="meta-item">
-        <div class="meta-num">{len(watch)}</div>
-        <div class="meta-label">Watchlist</div>
-      </div>
-      <div class="meta-div"></div>
-      <div class="meta-item">
-        <div class="meta-num">{len(keep)+len(watch)}</div>
-        <div class="meta-label">Gesamt</div>
-      </div>
-    </div>
-  </div>
-  <div class="kw-block">
-    <div class="kw-num">{kw_short}</div>
-    <div class="kw-label">Ausgabe &middot; {year}</div>
-  </div>
-</div>"""
+def _watchlist(digest: dict, by_id: dict[str, Item]) -> str:
+    rows = []
+    for w in digest.get("watchlist", []):
+        item = by_id.get(w["id"])
+        if not item:
+            continue
+        rows.append(f"""<li data-bereiche="{e('|'.join(item.get('bereiche', [])))}">
+  <a href="{safe_url(item['url'])}" target="_blank" rel="noopener">{e(item['titel_de'])}</a>
+  <span class="src">{e(item.get('publisher') or item['source'])} · {e(short_date(item.get('published_at', '')))}</span>
+  <span class="why">{e(w.get('kommentar') or item.get('summary_de'))}</span>
+</li>""")
+    if not rows:
+        return ""
+    return f"""<section><div class="wrap">
+  <div class="sec-h"><h2>Beobachten</h2><span class="count">{len(rows)}</span></div>
+  <ul class="watch">{''.join(rows)}</ul>
+</div></section>"""
 
-    summary_html = ""  # Executive Summary entfernt
 
-    # ── TOP STORIES ───────────────────────────────────────────────────────────
-    stories_html = ""
-    if stories:
-        stories_html = _section_rule("Top-Meldungen")
-        lead = stories[0]
-        second_pair = stories[1:3]
-        rest = stories[3:6]
-
-        # Lead + right column (2 stacked)
-        right_col = "".join(_story_card(s) for s in second_pair)
-        stories_html += f"""<div class="story-grid">
-  {_story_card(lead, lead=True)}
-  <div class="story-right">{right_col}</div>
-</div>"""
-
-        # Three-column row
-        if rest:
-            row_cards = "".join(_story_card(s) for s in rest)
-            stories_html += f'<div class="story-row">{row_cards}</div>'
-
-    # ── TOOLS ────────────────────────────────────────────────────────────────
-    tools = digest.get("tools", [])
-    tools_rows = ""
-    for i, t in enumerate(tools, 1):
-        tools_rows += f'<div class="tool-row"><span class="tool-index">{i:02d}</span><span>{_esc(t)}</span></div>'
-    tools_block = f"""<div class="tools-block">
-  <div class="block-label">Tools &amp; Programme</div>
-  {tools_rows or '<div class="tool-row"><span class="tool-index">—</span><span>Keine neuen Tools diese Woche.</span></div>'}
-</div>"""
-
-    # ── AGENT WATCH ───────────────────────────────────────────────────────────
-    agent_text = digest.get("agent_booking_watch") or "Keine spezifischen Meldungen zum Thema Buchungsautomatisierung diese Woche."
-    agent_block = f"""<div class="agent-block">
-  <div class="agent-label">Agent Booking Watch</div>
-  <p class="agent-text">{_esc(agent_text)}</p>
-</div>"""
-
-    # ── EXPERIMENTS ───────────────────────────────────────────────────────────
-    exps = digest.get("experiments", [])
-    exp_rows = "".join(
-        f'<div class="exp-row"><span class="exp-n">{i:02d}</span><span>{_esc(e)}</span></div>'
-        for i, e in enumerate(exps, 1)
+def _all_items(items: list[Item]) -> str:
+    labels = {"keep": "Top", "watch": "Beobachten", "reject": "Aussortiert"}
+    rows = "".join(
+        f"""<tr><td class="num">{i['score']:.1f}</td><td class="d-{i['decision']}">{labels[i['decision']]}</td>
+<td><a href="{safe_url(i['url'])}" target="_blank" rel="noopener">{e(i['titel_de'])}</a></td>
+<td>{e(i.get('publisher') or i['source'])}</td></tr>"""
+        for i in items
     )
-    exp_block = f"""<div class="sidebar-block">
-  <div class="block-label">Hotels testen jetzt</div>
-  {exp_rows or '<div class="exp-row"><span class="exp-n">—</span><span>Keine Experimente diese Woche.</span></div>'}
-</div>"""
-
-    # ── WATCHLIST ─────────────────────────────────────────────────────────────
-    # Enrich watchlist with URL from scored_items
-    watchlist = digest.get("watchlist", [])
-    for w in watchlist:
-        key = w.get("title", "").lower()
-        matched = title_map.get(key)
-        if matched and not w.get("url"):
-            w["url"] = matched.get("url", "")
-    watch_rows = ""
-    for w in watchlist:
-        wurl = w.get("url", "")
-        title_html = (
-            f'<a href="{wurl}" target="_blank" rel="noopener" class="watch-link">{_esc(w.get("title",""))}</a>'
-            if wurl else _esc(w.get("title", ""))
-        )
-        watch_rows += f"""<div class="watch-row">
-  <div class="watch-title">{title_html}</div>
-  <div class="watch-text">{_esc(w.get('comment', ''))}</div>
-</div>"""
-    watch_block = f"""<div class="sidebar-block" style="margin-top:32px;">
-  <div class="block-label">Watchlist</div>
-  {watch_rows or '<div class="watch-row"><div class="watch-text">Keine Watchlist-Einträge.</div></div>'}
-</div>"""
-
-    # ── BODY GRID ─────────────────────────────────────────────────────────────
-    body_section = _section_rule("Analyse &amp; Kontext")
-    body_section += f"""<div class="body-grid">
-  <div>{tools_block}</div>
-  <div class="sidebar">{agent_block}{exp_block}{watch_block}</div>
-</div>"""
-
-    body = masthead + summary_html + stories_html + body_section
-    return _page(f"Hospitality AI Watch – {week_label}", f"{week_label} · {year}", body)
+    return f"""<section><div class="wrap">
+  <details><summary>Alle {len(items)} bewerteten Meldungen anzeigen</summary>
+  <table class="tbl"><thead><tr><th>Wertung</th><th>Entscheid</th><th>Meldung</th><th>Quelle</th></tr></thead><tbody>{rows}</tbody></table>
+  </details>
+</div></section>"""
 
 
-def write_digest_html(digest: dict, scored_items: list[ScoredItem],
-                       week_id: str, week_label: str) -> Path:
-    out_dir = REPO_ROOT / "weekly-reviews"
-    out_dir.mkdir(exist_ok=True)
-    out = out_dir / f"{week_id}.html"
-    html = generate_digest_html(digest, scored_items, week_id, week_label)
-    # Fix nav link on sub-pages (already correct: ../index.html)
-    out.write_text(html, encoding="utf-8")
-    logger.info("Digest-HTML: %s", out)
+def _method(meta: dict) -> str:
+    health = meta.get("health", [])
+    ok = [h for h in health if h["ok"]]
+    bad = [h for h in health if not h["ok"]]
+    f = meta.get("funnel", {})
+    def src_row(h: dict) -> str:
+        state = f" · {h['items']} Artikel" if h["ok"] else " · nicht erreichbar"
+        css, dot = ("ok", "●") if h["ok"] else ("err", "○")
+        return f'<li><span class="{css}">{dot}</span> {e(h["name"])}{state}</li>'
+
+    src_rows = "".join(src_row(h) for h in sorted(health, key=lambda h: (not h["ok"], h["name"])))
+    return f"""<section><div class="wrap method">
+  <details><summary>Methode &amp; Quellenstatus ({len(ok)} von {len(health)} Quellen erreichbar)</summary>
+  <div style="padding:0 18px 18px">
+    <div class="flow"><b>{f.get('raw', 0)} Rohfunde</b>→<b>{f.get('dedup', 0)} nach Bereinigung</b>→<b>{f.get('selected', 0)} vorgefiltert</b>→<b>{f.get('keep', 0)} Top</b>+<b>{f.get('watch', 0)} Beobachten</b></div>
+    <p>Wertung = Relevanz für Sinnvoll (35 %), Umsetzbarkeit in 90 Tagen (20 %), Wirkung in 24 Monaten (20 %), Neuigkeit (15 %), Belastbarkeit (10 %). Modell: {e(meta.get('model', ''))}.{' Hinweis: Einordnung diese Woche ohne Zusammenfassungs-Modell erstellt.' if meta.get('fallback') else ''}</p>
+    <ul class="src-list">{src_rows}</ul>
+    {f'<p style="margin-top:10px">{len(bad)} Quelle(n) nicht erreichbar – Details in data/digests.</p>' if bad else ''}
+  </div></details>
+</div></section>"""
+
+
+FILTER_JS = """<script>
+(function(){
+  var chips=document.querySelectorAll('.chip');
+  function apply(b){
+    chips.forEach(function(c){c.setAttribute('aria-pressed', c.dataset.b===b?'true':'false');});
+    document.querySelectorAll('[data-bereiche]').forEach(function(el){
+      var list=(el.dataset.bereiche||'').split('|');
+      el.classList.toggle('hidden', b!=='alle' && list.indexOf(b)===-1);
+    });
+    document.querySelectorAll('section').forEach(function(s){
+      var all=s.querySelectorAll('[data-bereiche]'); if(!all.length) return;
+      var vis=s.querySelectorAll('[data-bereiche]:not(.hidden)').length;
+      s.classList.toggle('hidden', vis===0);
+    });
+    try{ if(b==='alle'){history.replaceState(null,'',location.pathname);} else {history.replaceState(null,'','#'+encodeURIComponent(b));} }catch(err){}
+  }
+  chips.forEach(function(c){c.addEventListener('click',function(){apply(c.dataset.b);});});
+  var h=decodeURIComponent(location.hash.slice(1)); if(h){apply(h);}
+})();
+</script>"""
+
+
+def render_week(digest: dict, items: list[Item], meta: dict) -> str:
+    by_id = {i["id"]: i for i in items}
+    week_id = meta["week_id"]
+    kw = int(week_id.split("KW")[1])
+    top_items = [(by_id[t["id"]], t.get("einordnung", "")) for t in digest.get("top", []) if t["id"] in by_id]
+
+    used = {b for i, _ in top_items for b in i.get("bereiche", [])}
+    used |= {x.get("bereich") for x in digest.get("experimente", []) if x.get("bereich")}
+    used |= {b for w in digest.get("watchlist", []) if w["id"] in by_id for b in by_id[w["id"]].get("bereiche", [])}
+    chips = '<button class="chip" data-b="alle" aria-pressed="true">Alle Bereiche</button>' + "".join(
+        f'<button class="chip" data-b="{e(b)}" aria-pressed="false">{e(b)}</button>' for b in BEREICHE if b in used
+    )
+
+    fazit = "".join(f"<li>{e(k)}</li>" for k in digest.get("kurzfazit", []))
+    cards = "".join(_card(item, n, einordnung) for n, (item, einordnung) in enumerate(top_items, 1))
+    body = f"""<div class="hero"><div class="wrap">
+  <div class="kicker">Ausgabe KW {kw} · {e(de_date(meta['run_date']))}</div>
+  <h1>{e(digest.get('headline'))}</h1>
+  <div class="meta">{meta['funnel'].get('keep', 0)} Top-Meldungen · {meta['funnel'].get('watch', 0)} zum Beobachten · aus {meta['funnel'].get('raw', 0)} Rohfunden von {sum(1 for h in meta.get('health', []) if h['ok'])} Quellen</div>
+  {f'<ul class="fazit">{fazit}</ul>' if fazit else ''}
+</div></div>
+<div class="filters"><div class="wrap" role="toolbar" aria-label="Nach Bereich filtern">{chips}</div></div>
+<section><div class="wrap">
+  <div class="sec-h"><h2>Die wichtigsten Meldungen</h2><span class="count">{len(top_items)}</span></div>
+  <div class="cards">{cards or '<p class="empty">Diese Woche keine Meldung über der Schwelle.</p>'}</div>
+</div></section>
+{_experiments(digest, by_id)}
+{_notes(digest)}
+{_watchlist(digest, by_id)}
+{_all_items(items)}
+{_method(meta)}"""
+    return page(f"KW {kw}: {digest.get('headline', '')} · {SITE_TITLE}", body, depth=1,
+                description=" ".join(digest.get("kurzfazit", []))[:300], script=FILTER_JS)
+
+
+def render_markdown(digest: dict, items: list[Item], meta: dict) -> str:
+    """Kurzfassung zum Kopieren in E-Mail, Teams oder Beekeeper."""
+    by_id = {i["id"]: i for i in items}
+    kw = int(meta["week_id"].split("KW")[1])
+    lines = [f"# {SITE_TITLE} · KW {kw}", "", f"**{digest.get('headline', '')}**", ""]
+    lines += [f"- {k}" for k in digest.get("kurzfazit", [])]
+    lines += ["", "## Die wichtigsten Meldungen", ""]
+    for n, t in enumerate(digest.get("top", []), 1):
+        i = by_id.get(t["id"])
+        if not i:
+            continue
+        lines += [f"{n}. **[{i['titel_de']}]({i['url']})** ({i.get('publisher') or i['source']})",
+                  f"   {i['summary_de']}"]
+        if i.get("action_de"):
+            lines.append(f"   → {i['action_de']}")
+        lines.append("")
+    if digest.get("experimente"):
+        lines += ["## Zum Testen", ""]
+        lines += [f"- **{x['titel']}** ({x.get('bereich', '')}): {x.get('beschreibung', '')}" for x in digest["experimente"]]
+        lines.append("")
+    for key, label in (("agentic_booking", "Agentic Booking & AI-Suche"), ("recht", "Recht & Regulierung")):
+        if digest.get(key):
+            lines += [f"## {label}", "", digest[key], ""]
+    if digest.get("watchlist"):
+        lines += ["## Beobachten", ""]
+        lines += [f"- [{by_id[w['id']]['titel_de']}]({by_id[w['id']]['url']}): {w.get('kommentar', '')}"
+                  for w in digest["watchlist"] if w["id"] in by_id]
+    return "\n".join(lines).strip() + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Speichern & Startseite
+# ---------------------------------------------------------------------------
+
+def write_week(digest: dict, items: list[Item], meta: dict) -> Path:
+    week_id = meta["week_id"]
+    DATA.mkdir(exist_ok=True)
+    DIGESTS.mkdir(parents=True, exist_ok=True)
+    REVIEWS.mkdir(exist_ok=True)
+    (DATA / f"{week_id}.json").write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    (DIGESTS / f"{week_id}.json").write_text(
+        json.dumps({"digest": digest, "meta": meta}, ensure_ascii=False, indent=2), encoding="utf-8")
+    out = REVIEWS / f"{week_id}.html"
+    out.write_text(render_week(digest, items, meta), encoding="utf-8")
+    (REVIEWS / f"{week_id}.md").write_text(render_markdown(digest, items, meta), encoding="utf-8")
+    logger.info("Wochenseite: %s", out)
     return out
 
 
-# ---------------------------------------------------------------------------
-# Index page
-# ---------------------------------------------------------------------------
+def _issues() -> list[dict]:
+    issues: dict[str, dict] = {}
+    for f in sorted(DATA.glob("20*-KW*.json")):
+        try:
+            items = json.loads(f.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        keep = [i for i in items if i.get("decision") == "keep"]
+        issues[f.stem] = {
+            "week_id": f.stem,
+            "keep": len(keep),
+            "watch": sum(1 for i in items if i.get("decision") == "watch"),
+            "headline": "",
+            "summary": " · ".join((i.get("titel_de") or i.get("title", "")) for i in
+                                   sorted(keep, key=lambda x: -x.get("score", 0))[:3]),
+            "v2": False,
+        }
+    for f in sorted(DIGESTS.glob("*.json")) if DIGESTS.exists() else []:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if f.stem in issues:
+            issues[f.stem].update(headline=d["digest"].get("headline", ""), v2=True,
+                                  kurzfazit=d["digest"].get("kurzfazit", []), digest=d["digest"])
+    return [i for i in sorted(issues.values(), key=lambda x: x["week_id"], reverse=True)
+            if (REVIEWS / f"{i['week_id']}.html").exists()]
 
-def generate_index(issues: list[dict]) -> str:
-    archive_rows = ""
-    for issue in sorted(issues, key=lambda x: x["week_id"], reverse=True):
-        kw_num = issue["week_id"].split("KW")[-1].lstrip("0") or "0"
-        year   = issue["week_id"][:4]
-        summary = issue.get("summary", "")
-        summary_html = f'<div class="archive-summary">{_esc(summary[:180])}{"…" if len(summary)>180 else ""}</div>' if summary else ""
-        archive_rows += f"""<a class="archive-row" href="weekly-reviews/{issue['week_id']}.html">
-  <div class="archive-kw">{kw_num}</div>
-  <div class="archive-body">
-    <div class="archive-title">Hospitality AI Watch &middot; KW {kw_num} &middot; {year}</div>
-    {summary_html}
-    <div class="archive-pills">
-      <span class="pill pill-k">{issue['keep']} Top-Meldungen</span>
-      <span class="pill pill-w">{issue['watch']} Watchlist</span>
-    </div>
-  </div>
-  <div class="archive-arrow">→</div>
-</a>"""
-
-    masthead = f"""<div class="index-masthead">
-  <div class="masthead-kicker" style="font-size:0.68rem;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--accent);margin-bottom:20px;">Wöchentlicher Radar &middot; AI &amp; Automatisierung</div>
-  <h1>AI &amp; Automatisierung<br>in der <i>Hotellerie</i></h1>
-  <p>Kuratierte Meldungen zu künstlicher Intelligenz, Buchungstechnologie und strategischen Entwicklungen – für Entscheider in Hotels, Hotelgruppen und Travel-Tech-Teams.</p>
-</div>"""
-
-    archive_section = _section_rule("Alle Ausgaben")
-    archive_section += f"""<div class="archive-wrap">
-  {archive_rows if archive_rows else '<p style="color:var(--muted);padding:40px 0;">Noch keine Ausgaben vorhanden – der erste Radar erscheint am nächsten Montag.</p>'}
-</div>"""
-
-    return masthead + archive_section
-
-
-def write_index(issues: list[dict]) -> Path:
-    body = generate_index(issues)
-    # On index, nav link points to itself – fix relative path
-    page = _page("Hospitality AI Watch", "", body)
-    page = page.replace('href="../index.html"', 'href="index.html"')
-    out = REPO_ROOT / "index.html"
-    out.write_text(page, encoding="utf-8")
-    logger.info("Index: %s", out)
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Rebuild index from data/*.json
-# ---------------------------------------------------------------------------
 
 def rebuild_index() -> Path:
-    data_dir = REPO_ROOT / "data"
-    issues = []
-    for json_file in sorted(data_dir.glob("*.json")):
-        if json_file.stem == ".gitkeep":
-            continue
-        try:
-            items = json.loads(json_file.read_text(encoding="utf-8"))
-            week_id = json_file.stem
-            keep  = sum(1 for i in items if i.get("decision") == "keep")
-            watch = sum(1 for i in items if i.get("decision") == "watch")
-            top = sorted(
-                [i for i in items if i.get("decision") == "keep"],
-                key=lambda x: x.get("score", 0), reverse=True
-            )
-            summary = " · ".join(i.get("title", "") for i in top[:3])
-            issues.append({"week_id": week_id, "keep": keep, "watch": watch, "summary": summary})
-        except Exception as e:
-            logger.warning("Index-Fehler %s: %s", json_file, e)
-    return write_index(issues)
+    issues = _issues()
+    latest_html = ""
+    if issues:
+        L = issues[0]
+        kw = int(L["week_id"].split("KW")[1])
+        items_by_id: dict[str, Item] = {}
+        if L.get("v2"):
+            items_by_id = {i["id"]: i for i in json.loads((DATA / f"{L['week_id']}.json").read_text(encoding="utf-8")) if "id" in i}
+        tops = []
+        for t in (L.get("digest") or {}).get("top", [])[:4]:
+            i = items_by_id.get(t["id"])
+            if i:
+                tops.append(f'<li><a href="{safe_url(i["url"])}" target="_blank" rel="noopener">{e(i["titel_de"])}</a></li>')
+        fazit = "".join(f"<li>{e(k)}</li>" for k in L.get("kurzfazit", []))
+        latest_html = f"""<section><div class="wrap"><div class="latest">
+  <div class="kicker">Neueste Ausgabe · KW {kw} · {L['week_id'][:4]}</div>
+  <h2>{e(L['headline'] or L['summary'])}</h2>
+  {f'<ul class="fazit">{fazit}</ul>' if fazit else ''}
+  {f'<ul class="toplinks">{"".join(tops)}</ul>' if tops else ''}
+  <a class="btn" href="weekly-reviews/{L['week_id']}.html">Ganze Ausgabe lesen →</a>
+</div></div></section>"""
+
+    rows = "".join(
+        f"""<a class="issue" href="weekly-reviews/{i['week_id']}.html">
+  <div class="kw">{int(i['week_id'].split('KW')[1])}<small>KW {i['week_id'][:4]}</small></div>
+  <div><div class="t">{e(i['headline'] or 'Ausgabe KW ' + str(int(i['week_id'].split('KW')[1])))}</div>
+  <div class="s">{e((i['summary'] or '')[:170])}</div></div>
+  <div class="n">{i['keep']} Top · {i['watch']} Beobachten</div>
+</a>"""
+        for i in issues
+    )
+    body = f"""<div class="hero"><div class="wrap">
+  <div class="kicker">Wöchentlicher Radar · Sinnvoll Gastro</div>
+  <h1>KI und Digitalisierung in Hotellerie und Gastronomie</h1>
+  <p class="meta" style="font-size:1.05rem;max-width:62ch">Jeden Montag: die wichtigsten Meldungen der Woche, eingeordnet für unsere Betriebe – mit konkreten nächsten Schritten und Ideen zum Testen.</p>
+</div></div>
+{latest_html}
+<section><div class="wrap">
+  <div class="sec-h"><h2>Alle Ausgaben</h2><span class="count">{len(issues)}</span></div>
+  {rows or '<p class="empty">Noch keine Ausgabe vorhanden.</p>'}
+</div></section>
+<section id="methode"><div class="wrap">
+  <div class="sec-h"><h2>So funktioniert der Radar</h2></div>
+  <div class="notes">
+    <div class="note"><h3>1 · Sammeln</h3><p>Rund 30 Quellen: Schweizer Branchenmedien (htr, HotellerieSuisse, GastroSuisse), internationale Fachmedien, Anbieter wie Mews und gezielte Suchen zu KI, Agentic Booking und Recht.</p></div>
+    <div class="note"><h3>2 · Filtern</h3><p>Duplikate und bereits gemeldete Themen fliegen raus. Ein Vorfilter verlangt Branchen- und Technikbezug, damit allgemeine Tech-News den Radar nicht füllen.</p></div>
+    <div class="note"><h3>3 · Bewerten</h3><p>Eine KI bewertet jede Meldung aus Sicht von Sinnvoll Gastro: Relevanz, Umsetzbarkeit in 90 Tagen, Wirkung, Neuigkeit und Belastbarkeit. Das Profil steht in <code>prompts/profil.md</code>.</p></div>
+  </div>
+</div></section>"""
+    out = ROOT / "index.html"
+    out.write_text(page(SITE_TITLE, body, depth=0), encoding="utf-8")
+    logger.info("Startseite: %s (%d Ausgaben)", out, len(issues))
+    return out

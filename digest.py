@@ -1,175 +1,127 @@
 """
-Wochendigest erzeugen:
-  - Nimmt alle keep/watch Items
-  - Schickt sie an Claude Sonnet
-  - Gibt ein strukturiertes Dict zurück (für notion_writer.py)
+Wochenausgabe erstellen: Das stärkere Modell liest die bewerteten Meldungen und
+schreibt Kurzfazit, Einordnung, Experimente und Hinweise je Bereich.
+Meldungen werden über ihre id referenziert, damit Links und Quellen nie verloren gehen.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import re
 from typing import Any
 
-from openai import OpenAI
-
-from config import DIGEST_MODEL, MAX_TOP_STORIES, MAX_WATCHLIST
+from config import BEREICHE, MAX_EXPERIMENTS, MAX_TOP_STORIES, MAX_WATCHLIST
+from llm import complete_json
+from score import SYSTEM, clean_de
 
 logger = logging.getLogger(__name__)
 
-ScoredItem = dict[str, Any]
+Item = dict[str, Any]
 
-DIGEST_PROMPT = """\
-Du erstellst einen wöchentlichen Radar für AI und Automatisierung in Tourismus und Hotellerie.
+PROMPT = """Erstelle aus den bewerteten Meldungen die Wochenausgabe des Radars für Sinnvoll Gastro.
+Nutze nur diese Meldungen. Keine neuen Fakten. Schweizer Hochdeutsch, kein ß.
 
-Ziel:
-Aus kuratierten Einzelmeldungen eine prägnante deutschsprachige Review-Ausgabe erstellen.
-
-Nutze NUR die gelieferten Items. Keine Halluzinationen. Keine neuen Fakten erfinden. Kein Hype.
-
-Gib deine Antwort ausschließlich als valides JSON zurück – kein Markdown, keine Erklärungen.
-
-JSON-Schema:
+Antworte als JSON:
 {{
-  "executive_summary": "max. 5 Sätze mit dem roten Faden der Woche",
-  "top_stories": [
-    {{
-      "title": "Titel der Meldung",
-      "what_happened": "Was ist passiert?",
-      "why_relevant": "Warum ist das für Hotels/Tourismus relevant?",
-      "action": "Was sollte man konkret testen oder beobachten?"
-    }}
-  ],
-  "tools": ["Tool/Programm 1 – kurze Beschreibung", "Tool 2 …"],
-  "agent_booking_watch": "Zusammenfassung aller MCP/WebMCP/Suchagenten/Booking-Agent-Themen dieser Woche",
-  "experiments": [
-    "Konkretes Experiment 1 (niedrig Aufwand)",
-    "Konkretes Experiment 2",
-    "Konkretes Experiment 3"
-  ],
-  "watchlist": [
-    {{
-      "title": "Thema",
-      "comment": "Satz 1: Warum beobachten? Satz 2: Was müsste passieren, damit es nächste Woche relevant genug wird?"
-    }}
-  ]
+  "headline": "Die Geschichte der Woche in einem Satz (max. 110 Zeichen)",
+  "kurzfazit": ["3 Punkte, je 1 Satz: Was muss die Geschäftsleitung diese Woche wissen?"],
+  "top": [{{"id": "…", "einordnung": "1-2 Sätze: Warum gerade jetzt wichtig, ggf. Bezug zu anderen Meldungen"}}],
+  "experimente": [{{
+      "titel": "kurzer Name", "beschreibung": "Was genau testen, in welchem Betrieb/Kanal, 2 Sätze",
+      "bereich": "einer aus: {bereiche}", "aufwand": "gering|mittel|hoch",
+      "messgroesse": "woran Erfolg messen", "quellen": ["id", "…"]
+  }}],
+  "agentic_booking": "2-4 Sätze zu AI-Agenten, AI-Suche, MCP und Buchen über Assistenten – oder leer, wenn nichts dabei ist",
+  "recht": "1-3 Sätze zu EU AI Act, nDSG, DSGVO oder anderen Regeln – oder leer",
+  "bereiche": {{"<Bereich>": "1 Satz: das Wichtigste der Woche für diesen Bereich"}},
+  "watchlist": [{{"id": "…", "kommentar": "1 Satz: Was müsste passieren, damit es relevant wird?"}}]
 }}
 
 Regeln:
-- top_stories: max. {max_stories} Einträge, nur decision=keep
-- watchlist: max. {max_watchlist} Einträge, nur decision=watch
-- tools: separate Rubrik für neue Tools, Features, APIs, Integrationen
-- agent_booking_watch: eigene Würdigung für MCP, WebMCP, Suchagenten, Browser-Agenten, buchungsfähige Assistenten
-- Schreibe auf Deutsch, knapp, sachlich, lesbar
+- top: {max_top} oder weniger, nur Meldungen mit decision=keep, die wichtigste zuerst.
+- experimente: höchstens {max_exp}, konkret und in 90 Tagen machbar; lieber weniger als beliebige.
+- bereiche: nur Bereiche mit echtem Inhalt.
+- watchlist: höchstens {max_watch}, aus decision=watch.
 
-INPUT ITEMS (JSON):
-{items_json}
-"""
-
-WATCHLIST_ONLY_PROMPT = """\
-Du erhältst Items mit mittlerer Relevanz.
-Schreibe für jedes Item genau 2 Sätze:
-1. Warum beobachten?
-2. Was müsste passieren, damit es nächste Woche relevant genug wird?
-
-Schreibe sachlich und konkret.
-Gib deine Antwort als JSON-Array zurück:
-[{{"title": "...", "comment": "Satz 1. Satz 2."}}]
-
-INPUT:
-{items_json}
-"""
+MELDUNGEN:
+{items}"""
 
 
-def _items_to_json(items: list[ScoredItem]) -> str:
-    """Kompakte JSON-Darstellung der Items für den Prompt."""
-    slim = [
+def _payload(items: list[Item]) -> str:
+    rows = [
         {
-            "title": i.get("title", ""),
-            "source": i.get("source", ""),
-            "url": i.get("url", ""),
-            "category": i.get("category", ""),
-            "score": i.get("score", 0),
-            "decision": i.get("decision", ""),
-            "summary_de": i.get("summary_de", ""),
-            "why_it_matters_de": i.get("why_it_matters_de", ""),
-            "action_hint_de": i.get("action_hint_de", ""),
+            "id": i["id"], "decision": i["decision"], "score": i["score"], "thema": i["thema"],
+            "bereiche": i["bereiche"], "titel": i["titel_de"], "quelle": i.get("publisher") or i["source"],
+            "zusammenfassung": i["summary_de"], "relevanz_sinnvoll": i["why_sinnvoll_de"],
+            "naechster_schritt": i["action_de"], "aufwand": i["aufwand"],
         }
         for i in items
     ]
-    return json.dumps(slim, ensure_ascii=False, indent=2)
+    return json.dumps(rows, ensure_ascii=False, indent=1)
 
 
-def generate_digest(scored_items: list[ScoredItem]) -> dict:
-    """
-    Erzeugt den strukturierten Wochendigest.
-    Gibt ein Dict zurück, das notion_writer.create_review_page() erwartet.
-    """
-    client = OpenAI()
+def fallback_digest(items: list[Item]) -> dict:
+    """Ausgabe ohne zweites Modell – aus den Einzelbewertungen zusammengesetzt."""
+    keep = [i for i in items if i["decision"] == "keep"][:MAX_TOP_STORIES]
+    watch = [i for i in items if i["decision"] == "watch"][:MAX_WATCHLIST]
+    lead = keep[0]["titel_de"] if keep else "Ruhige Woche"
+    return {
+        "headline": lead,
+        "kurzfazit": [i["summary_de"] for i in keep[:3] if i["summary_de"]],
+        "top": [{"id": i["id"], "einordnung": i["why_sinnvoll_de"]} for i in keep],
+        "experimente": [],
+        "agentic_booking": "",
+        "recht": "",
+        "bereiche": {},
+        "watchlist": [{"id": i["id"], "kommentar": i["action_de"]} for i in watch],
+        "fallback": True,
+    }
 
-    keep_items = [i for i in scored_items if i.get("decision") == "keep"]
-    watch_items = [i for i in scored_items if i.get("decision") == "watch"]
 
-    logger.info(
-        "Digest: %d keep-Items, %d watch-Items",
-        len(keep_items),
-        len(watch_items),
+def _sanitize(d: dict, items: list[Item]) -> dict:
+    ids = {i["id"]: i for i in items}
+    keep_ids = {i["id"] for i in items if i["decision"] == "keep"}
+    watch_ids = {i["id"] for i in items if i["decision"] == "watch"}
+
+    top = [t for t in d.get("top", []) if isinstance(t, dict) and t.get("id") in keep_ids][:MAX_TOP_STORIES]
+    used = {t["id"] for t in top}
+    # Keep-Meldungen, die das Modell übergangen hat, hinten anhängen
+    for i in items:
+        if i["decision"] == "keep" and i["id"] not in used and len(top) < MAX_TOP_STORIES:
+            top.append({"id": i["id"], "einordnung": ""})
+    watch = [w for w in d.get("watchlist", []) if isinstance(w, dict) and w.get("id") in watch_ids][:MAX_WATCHLIST]
+
+    exps = []
+    for e in d.get("experimente", [])[:MAX_EXPERIMENTS]:
+        if isinstance(e, dict) and e.get("titel"):
+            e["quellen"] = [q for q in e.get("quellen", []) if q in ids]
+            e["bereich"] = e.get("bereich") if e.get("bereich") in BEREICHE else ""
+            exps.append({k: clean_de(v) if isinstance(v, str) else v for k, v in e.items()})
+
+    bereiche = {b: clean_de(t) for b, t in (d.get("bereiche") or {}).items() if b in BEREICHE and t}
+    return {
+        "headline": clean_de(d.get("headline")) or (items[0]["titel_de"] if items else ""),
+        "kurzfazit": [clean_de(k) for k in d.get("kurzfazit", []) if k][:4],
+        "top": [{"id": t["id"], "einordnung": clean_de(t.get("einordnung"))} for t in top],
+        "experimente": exps,
+        "agentic_booking": clean_de(d.get("agentic_booking")),
+        "recht": clean_de(d.get("recht")),
+        "bereiche": bereiche,
+        "watchlist": [{"id": w["id"], "kommentar": clean_de(w.get("kommentar"))} for w in watch],
+    }
+
+
+def generate_digest(items: list[Item]) -> dict:
+    relevant = [i for i in items if i["decision"] in ("keep", "watch")]
+    if not relevant:
+        return {**fallback_digest([]), "headline": "Keine relevanten Meldungen diese Woche"}
+    prompt = PROMPT.format(
+        bereiche=", ".join(BEREICHE), max_top=MAX_TOP_STORIES, max_exp=MAX_EXPERIMENTS,
+        max_watch=MAX_WATCHLIST, items=_payload(relevant),
     )
-
-    if not keep_items and not watch_items:
-        logger.warning("Keine Items für den Digest vorhanden.")
-        return {
-            "executive_summary": "Keine relevanten Meldungen diese Woche.",
-            "top_stories": [],
-            "tools": [],
-            "agent_booking_watch": "",
-            "experiments": [],
-            "watchlist": [],
-        }
-
-    # Alle relevanten Items zusammenführen (keep zuerst)
-    digest_items = keep_items + watch_items
-
-    prompt = DIGEST_PROMPT.format(
-        max_stories=MAX_TOP_STORIES,
-        max_watchlist=MAX_WATCHLIST,
-        items_json=_items_to_json(digest_items),
-    )
-
     try:
-        message = client.chat.completions.create(
-            model=DIGEST_MODEL,
-            max_tokens=4096,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        raw_text = message.choices[0].message.content.strip()
-        json_match = re.search(r"\{.*\}", raw_text, re.DOTALL)
-        if not json_match:
-            raise ValueError(f"Kein JSON im Digest: {raw_text[:300]}")
-        result = json.loads(json_match.group())
-        logger.info("Digest erfolgreich generiert.")
-        return result
-
-    except Exception as exc:
-        logger.error("Digest-Fehler: %s", exc)
-        # Minimaler Fallback
-        return {
-            "executive_summary": "Digest konnte nicht automatisch erstellt werden. Bitte manuell prüfen.",
-            "top_stories": [
-                {
-                    "title": i.get("title", ""),
-                    "what_happened": i.get("summary_de", ""),
-                    "why_relevant": i.get("why_it_matters_de", ""),
-                    "action": i.get("action_hint_de", ""),
-                }
-                for i in keep_items[:MAX_TOP_STORIES]
-            ],
-            "tools": [],
-            "agent_booking_watch": "",
-            "experiments": [],
-            "watchlist": [
-                {"title": i.get("title", ""), "comment": i.get("summary_de", "")}
-                for i in watch_items[:MAX_WATCHLIST]
-            ],
-        }
+        raw = complete_json("digest", SYSTEM, prompt, max_tokens=8000)
+        return _sanitize(raw, items)
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Digest fehlgeschlagen, nutze Ersatzfassung: %s", exc)
+        return _sanitize(fallback_digest(items), items) | {"fallback": True}

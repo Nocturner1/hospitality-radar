@@ -1,82 +1,90 @@
 """
-Bereinigung und Deduplizierung der Rohfunde:
-  1. Leere Einträge entfernen
-  2. Exakte URL-Duplikate entfernen (UTM-Parameter werden vorher gestripped)
-  3. Near-Duplicate-Titel (Levenshtein ≥ 85 %) zusammenführen
-  4. Auf MAX_RAW_ITEMS begrenzen (Tier-A zuerst)
+Bereinigung:
+  1. Tracking-Parameter aus URLs entfernen
+  2. URL-Duplikate entfernen
+  3. Fast gleiche Titel zusammenführen (auch über Quellen hinweg)
+  4. Meldungen entfernen, die in den letzten Ausgaben schon erschienen sind
 """
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from config import MAX_RAW_ITEMS
+from config import HISTORY_WEEKS
 
 RawItem = dict[str, Any]
 
+TRACKING = re.compile(r"^(utm_|fbclid|gclid|mc_|ref$|source$|medium$|campaign$|cmpid|_hs)")
+_WORD = re.compile(r"[a-zäöüàéèç0-9]+")
+STOP = {
+    "the", "a", "an", "and", "or", "of", "to", "in", "for", "on", "with", "at", "by", "from", "is", "are",
+    "der", "die", "das", "und", "oder", "ein", "eine", "für", "mit", "von", "im", "in", "auf", "zu", "den", "des",
+}
 
-def _strip_utm(url: str) -> str:
-    """Entfernt UTM- und andere Tracking-Parameter aus einer URL."""
-    url = re.sub(r"[?&](utm_[^&=]+=?[^&]*)", "", url)
-    url = re.sub(r"[?&](ref|source|medium|campaign)=[^&]*", "", url)
-    url = url.rstrip("?&")
-    return url
+
+def normalize_url(url: str) -> str:
+    parts = urlsplit(url.strip())
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not TRACKING.match(k.lower())]
+    path = parts.path.rstrip("/") or "/"
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower().removeprefix("www."), path, urlencode(query), ""))
 
 
-def _simple_similarity(a: str, b: str) -> float:
-    """
-    Schnelle Zeichenübereinstimmung (kein difflib wegen Performance).
-    Gibt 0.0–1.0 zurück.
-    """
-    a, b = a.lower().strip(), b.lower().strip()
-    if a == b:
-        return 1.0
-    shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
-    if not longer:
+def title_tokens(title: str) -> set[str]:
+    return {w for w in _WORD.findall(title.lower()) if w not in STOP and len(w) > 2}
+
+
+def similar(a: set[str], b: set[str]) -> float:
+    if not a or not b:
         return 0.0
-    # Sliding-window gemeinsame Zeichen (Bigrams)
-    def bigrams(s: str) -> set[str]:
-        return {s[i : i + 2] for i in range(len(s) - 1)}
-
-    bg_a, bg_b = bigrams(shorter), bigrams(longer)
-    if not bg_a or not bg_b:
-        return 0.0
-    overlap = len(bg_a & bg_b)
-    return 2.0 * overlap / (len(bg_a) + len(bg_b))
+    return len(a & b) / min(len(a), len(b))
 
 
-def deduplicate(items: list[RawItem]) -> list[RawItem]:
-    """Gibt eine bereinigte, deduplizierte Liste zurück."""
-    # 1. Leere Einträge raus
-    items = [i for i in items if i.get("title") and i.get("url")]
+def load_history(data_dir: Path, current_week: str, weeks: int = HISTORY_WEEKS) -> tuple[set[str], list[set[str]]]:
+    """URLs und Titel der letzten veröffentlichten Meldungen (keep/watch)."""
+    urls: set[str] = set()
+    titles: list[set[str]] = []
+    files = sorted(p for p in data_dir.glob("20*-KW*.json") if p.stem < current_week)[-weeks:]
+    for f in files:
+        try:
+            for item in json.loads(f.read_text(encoding="utf-8")):
+                if item.get("decision") in ("keep", "watch"):
+                    urls.add(normalize_url(item.get("url", "")))
+                    titles.append(title_tokens(item.get("title", "")))
+        except (json.JSONDecodeError, OSError):
+            continue
+    return urls, titles
 
-    # 2. UTM-Parameter aus URL entfernen + URL-Deduplizierung
+
+def deduplicate(items: list[RawItem], history: tuple[set[str], list[set[str]]] | None = None) -> tuple[list[RawItem], dict]:
+    stats = {"input": len(items), "url_dup": 0, "title_dup": 0, "history": 0}
+    hist_urls, hist_titles = history or (set(), [])
+
+    # Höher gewichtete Quellen zuerst, damit bei Duplikaten die bessere Quelle bleibt
+    items = sorted(items, key=lambda i: -float(i.get("weight", 1.0)))
+
     seen_urls: set[str] = set()
-    cleaned: list[RawItem] = []
+    kept: list[RawItem] = []
+    kept_tokens: list[set[str]] = []
     for item in items:
-        clean_url = _strip_utm(item["url"])
-        item["url"] = clean_url
-        if clean_url not in seen_urls:
-            seen_urls.add(clean_url)
-            cleaned.append(item)
-    items = cleaned
-
-    # 3. Near-Duplicate-Titel (Schwellwert 85 %) – behalte den ersten (Tier A bevorzugt)
-    # Sortiere Tier A zuerst, damit bei Kollision immer die hochwertigere Quelle bleibt
-    tier_order = {"A": 0, "B": 1, "C": 2}
-    items.sort(key=lambda x: tier_order.get(x.get("tier", "C"), 9))
-
-    deduped: list[RawItem] = []
-    kept_titles: list[str] = []
-    for item in items:
-        title = item["title"]
-        is_dup = any(_simple_similarity(title, kept) >= 0.85 for kept in kept_titles)
-        if not is_dup:
-            deduped.append(item)
-            kept_titles.append(title)
-
-    # 4. Auf MAX_RAW_ITEMS begrenzen (Tier A first – Sortierung noch aktiv)
-    deduped = deduped[:MAX_RAW_ITEMS]
-
-    return deduped
+        norm = normalize_url(item["url"])
+        if norm in seen_urls:
+            stats["url_dup"] += 1
+            continue
+        tokens = title_tokens(item["title"])
+        if norm in hist_urls or any(similar(tokens, t) >= 0.8 for t in hist_titles if len(t) >= 4):
+            stats["history"] += 1
+            continue
+        dup_of = next((k for k, t in zip(kept, kept_tokens) if len(tokens) >= 4 and similar(tokens, t) >= 0.75), None)
+        if dup_of is not None:
+            stats["title_dup"] += 1
+            dup_of.setdefault("also_in", []).append(item.get("publisher") or item["source"])
+            continue
+        seen_urls.add(norm)
+        kept.append(item)
+        kept_tokens.append(tokens)
+    stats["output"] = len(kept)
+    return kept, stats

@@ -1,184 +1,159 @@
 """
-Einzelbewertung jedes Artikels via Claude Haiku.
-Gibt pro Item ein erweitertes Dict mit Scoring-Feldern zurück.
+Bewertung der vorgefilterten Artikel durch das Sprachmodell – in Paketen,
+damit das Modell Meldungen untereinander vergleichen kann und der Lauf günstig bleibt.
+Bewertet wird aus Sicht von Sinnvoll Gastro (prompts/profil.md).
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import re
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
-from openai import OpenAI
-
-from config import (
-    SCORE_MODEL,
-    SCORE_WEIGHTS,
-    THRESHOLD_KEEP,
-    THRESHOLD_WATCH,
-)
+from config import BEREICHE, SCORE_BATCH_SIZE, SCORE_WEIGHTS, THEMEN, THRESHOLD_KEEP, THRESHOLD_WATCH
+from llm import complete_json
 
 logger = logging.getLogger(__name__)
 
-RawItem = dict[str, Any]
-ScoredItem = dict[str, Any]
+Item = dict[str, Any]
+PROFILE = (Path(__file__).parent / "prompts" / "profil.md").read_text(encoding="utf-8")
 
-SCORING_PROMPT = """\
-Du bewertest News, Releases und Fachbeiträge für einen wöchentlichen deutschsprachigen Radar zu AI und Automatisierung in Tourismus und Hotellerie.
+SYSTEM = f"""Du bist Analyst für Digitalisierung und KI in der Hotellerie und Gastronomie.
+Du bewertest Meldungen für einen wöchentlichen Radar. Sei streng: Die meisten Meldungen sind
+nur mittelmässig relevant. Erfinde keine Fakten; stütze dich nur auf Titel und Beschreibung.
 
-Zielgruppe: Entscheider in Hotellerie und Tourismus – von Einzelhotels bis Hotelgruppen.
+{PROFILE}"""
 
-Denke beim Bewerten weit: Ein Artikel muss keinen expliziten Hotelbezug haben, um relevant zu sein.
-Auch folgende Themen sind für Hotels strategisch wichtig:
-- Airline-Insolvenzen und Marktveränderungen (beeinflussen Nachfrage und Distribution)
-- AI-Plattform-News von Google, OpenAI, Anthropic, Microsoft (prägen die Tools von morgen)
-- Agentic AI, MCP, Browser-Agenten, AI-Suche (verändern wie Gäste buchen und recherchieren)
-- Partnerships zwischen Technologiekonzernen und Hospitality (z.B. Google + Hotelkette)
-- Corporate Travel Trends (betreffen MICE und B2B-Segment direkt)
-- Neue Modelle, APIs, Features die Hotels in 12–24 Monaten nutzen werden
+PROMPT = """Bewerte jede der folgenden Meldungen. Antworte als JSON:
+{{"items": [
+  {{
+    "id": "<id wie geliefert>",
+    "relevanz": 1-5,        // Bedeutung für Sinnvoll Gastro (5 = betrifft uns direkt und bald)
+    "umsetzbarkeit": 1-5,   // Kann Sinnvoll in 90 Tagen etwas testen, nutzen oder entscheiden?
+    "wirkung": 1-5,         // Strategische Wirkung auf Hotellerie/Gastro in 24 Monaten
+    "neuigkeit": 1-5,       // Wirklich neu? (1 = bekannt/aufgewärmt)
+    "belastbarkeit": 1-5,   // Faktenlage: 5 = Daten/offizielle Ankündigung, 1 = Werbung/Spekulation
+    "werbung": true/false,  // reine Produktwerbung oder PR ohne Substanz
+    "thema": "{themen}",
+    "bereiche": ["…"],      // 1-3 aus: {bereiche}
+    "titel_de": "prägnanter deutscher Titel, max. 90 Zeichen",
+    "zusammenfassung": "Was ist passiert? 1-2 Sätze, konkret, mit Zahlen falls vorhanden",
+    "relevanz_sinnvoll": "Warum zählt das für Sinnvoll Gastro? 1-2 Sätze, konkret auf Betriebe/Systeme/Segmente bezogen",
+    "naechster_schritt": "Ein konkreter nächster Schritt mit Verantwortungsbereich, oder 'Beobachten: …'",
+    "aufwand": "gering|mittel|hoch",
+    "zeithorizont": "jetzt|6-12 Monate|beobachten"
+  }}
+]}}
 
-Sei großzügig bei der Bewertung. Im Zweifel lieber watch als reject.
-Nur echte Werbebotschaften ohne Informationswert (z.B. reine Produktanzeigen) ablehnen.
+Regeln:
+- Schreibe Schweizer Hochdeutsch: ä, ö, ü verwenden, kein ß (immer ss).
+- Kein Hype, keine Floskeln wie «revolutioniert» oder «Game Changer».
+- Ist die Beschreibung leer, bewerte vorsichtig nur anhand des Titels (belastbarkeit max. 3).
+- relevanz 4-5 nur, wenn eine Hotel- oder Gastrogruppe wie Sinnvoll konkret handeln oder sich vorbereiten sollte.
 
-Gib ausschließlich valides JSON zurück – kein Markdown, keine Erklärungen.
+MELDUNGEN:
+{items}"""
 
-Felder:
-- relevance_hospitality (1-5): Wie relevant für Hotel-/Tourismusentscheider? Großzügig bewerten.
-- novelty (1-5): Wie neu oder überraschend ist das?
-- testability_90d (1-5): Kann ein Hotel das in 90 Tagen konkret testen oder beobachten?
-- strategic_impact_24m (1-5): Wie groß ist die strategische Bedeutung in 24 Monaten?
-- category (one of: distribution, revenue, guest_communication, operations, marketing, crm, agent_booking, ai_platforms, industry_news, other)
-- keep_decision (keep, watch, reject)
-- short_summary_de (max. 2 Sätze, sachlich – schreibe auf Deutsch mit ä, ö, ü; kein ß, schreibe stattdessen ss)
-- why_it_matters_de (max. 2 Sätze – auch indirekter Bezug zur Hotellerie ist gültig; kein ß)
-- action_hint_de (max. 1 Satz – was sollte ein Hotelmanager jetzt tun oder beobachten?; kein ß)
-
-Entscheidungsregeln:
-- keep: relevance_hospitality >= 3 ODER strategic_impact_24m >= 4
-- watch: relevance_hospitality >= 2 ODER novelty >= 3
-- reject: nur reine Werbung, lokale Randnachrichten ohne strategischen Wert, Duplikate
-- Schreibe nüchtern, konkret, ohne Hype. Keine erfundenen Fakten.
-
-INPUT:
-Titel: {title}
-Quelle: {source}
-Datum: {published_at}
-URL: {url}
-Beschreibung: {description}
-"""
+FALLBACK = {
+    "relevanz": 1, "umsetzbarkeit": 1, "wirkung": 1, "neuigkeit": 1, "belastbarkeit": 1, "werbung": False,
+    "thema": "market", "bereiche": [], "titel_de": "", "zusammenfassung": "", "relevanz_sinnvoll": "",
+    "naechster_schritt": "", "aufwand": "mittel", "zeithorizont": "beobachten",
+}
 
 
-def _clean_german(text: str) -> str:
-    """
-    Bereinigt deutschen Text:
-    - Ersetzt ß durch ss
-    - Repariert häufige CP437/CP850-Mojibake (z.B. \x84 → ä, \x94 → ö, \x81 → ü)
-    - Entfernt nicht-druckbare Steuerzeichen
-    """
-    if not text:
-        return text
-    # CP437/CP850 → korrekte Umlaute
-    cp437 = {
-        '\x84': 'ä', '\x8e': 'Ä',
-        '\x94': 'ö', '\x99': 'Ö',
-        '\x81': 'ü', '\x9a': 'Ü',
-        '\xe1': 'ss',  # ß in CP437
-        '\x96': 'ö',  # häufig bei Windows-1252-Mojibake
-    }
-    for bad, good in cp437.items():
-        text = text.replace(bad, good)
-    # ß → ss
-    text = text.replace('ß', 'ss')
-    # Steuerzeichen U+0080–U+009F entfernen (C1 control characters)
-    text = ''.join(c if ord(c) >= 0x20 and not (0x80 <= ord(c) <= 0x9F) else '' for c in text)
-    return text
+def clean_de(text: Any) -> str:
+    return str(text or "").replace("ß", "ss").strip()
 
 
-def _calculate_score(result: dict) -> float:
-    """Berechnet den Gesamtscore aus den vier Einzelwerten."""
-    return round(
-        result.get("relevance_hospitality", 0) * SCORE_WEIGHTS["relevance_hospitality"]
-        + result.get("novelty", 0) * SCORE_WEIGHTS["novelty"]
-        + result.get("testability_90d", 0) * SCORE_WEIGHTS["testability_90d"]
-        + result.get("strategic_impact_24m", 0) * SCORE_WEIGHTS["strategic_impact_24m"],
-        2,
-    )
+def _clamp(value: Any) -> int:
+    try:
+        return max(1, min(5, int(round(float(value)))))
+    except (TypeError, ValueError):
+        return 1
 
 
-def _decision_from_score(score: float, llm_decision: str) -> str:
-    """
-    Kombination aus LLM-Entscheidung und Score-Schwellwerten.
-    Score hat Vorrang bei Konflikten.
-    """
-    if score >= THRESHOLD_KEEP:
+def total_score(r: dict) -> float:
+    return round(sum(_clamp(r.get(k)) * w for k, w in SCORE_WEIGHTS.items()), 2)
+
+
+def decide(r: dict, score: float) -> str:
+    if r.get("werbung"):
+        return "reject"
+    rel = _clamp(r.get("relevanz"))
+    if score >= THRESHOLD_KEEP and rel >= 3:
         return "keep"
-    if score >= THRESHOLD_WATCH:
+    if score >= THRESHOLD_WATCH and rel >= 2:
         return "watch"
     return "reject"
 
 
-def score_item(client: OpenAI, item: RawItem) -> ScoredItem:
-    """Bewertet ein einzelnes Item via OpenAI und gibt ein erweitertes Dict zurück."""
-    prompt = SCORING_PROMPT.format(
-        title=item.get("title", ""),
-        source=item.get("source", ""),
-        published_at=item.get("published_at", ""),
-        url=item.get("url", ""),
-        description=item.get("description", ""),
+def _batch_payload(batch: list[Item]) -> str:
+    rows = []
+    for item in batch:
+        rows.append({
+            "id": item["id"],
+            "titel": item["title"],
+            "quelle": item.get("publisher") or item["source"],
+            "datum": item.get("published_at", "")[:10],
+            "beschreibung": item.get("description", "")[:600],
+        })
+    return json.dumps(rows, ensure_ascii=False, indent=1)
+
+
+def _score_batch(batch: list[Item]) -> dict[str, dict]:
+    prompt = PROMPT.format(
+        themen="|".join(THEMEN), bereiche=", ".join(BEREICHE), items=_batch_payload(batch)
     )
     try:
-        message = client.chat.completions.create(
-            model=SCORE_MODEL,
-            max_tokens=600,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        raw_text = message.choices[0].message.content.strip()
-
-        # JSON aus der Antwort extrahieren (falls doch Markdown dabei)
-        json_match = re.search(r"\{.*\}", raw_text, re.DOTALL)
-        if not json_match:
-            raise ValueError(f"Kein JSON gefunden: {raw_text[:200]}")
-        result = json.loads(json_match.group())
-
-    except Exception as exc:
-        logger.error("Scoring-Fehler [%s]: %s", item.get("title", "?")[:60], exc, exc_info=True)
-        # Fallback: reject
-        result = {
-            "relevance_hospitality": 1,
-            "novelty": 1,
-            "testability_90d": 1,
-            "strategic_impact_24m": 1,
-            "category": "other",
-            "keep_decision": "reject",
-            "short_summary_de": "",
-            "why_it_matters_de": "",
-            "action_hint_de": "",
-        }
-
-    score = _calculate_score(result)
-    decision = _decision_from_score(score, result.get("keep_decision", "reject"))
-
-    return {
-        **item,
-        "relevance_hospitality": result.get("relevance_hospitality", 1),
-        "novelty": result.get("novelty", 1),
-        "testability_90d": result.get("testability_90d", 1),
-        "strategic_impact_24m": result.get("strategic_impact_24m", 1),
-        "score": score,
-        "category": result.get("category", "other"),
-        "decision": decision,
-        "summary_de":      _clean_german(result.get("short_summary_de", "")),
-        "why_it_matters_de": _clean_german(result.get("why_it_matters_de", "")),
-        "action_hint_de":  _clean_german(result.get("action_hint_de", "")),
-    }
+        result = complete_json("score", SYSTEM, prompt, max_tokens=6000)
+        return {str(r.get("id")): r for r in result.get("items", []) if isinstance(r, dict)}
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Bewertung eines Pakets fehlgeschlagen: %s", exc)
+        return {}
 
 
-def score_all(items: list[RawItem]) -> list[ScoredItem]:
-    """Bewertet alle Items und gibt die vollständige Liste zurück."""
-    client = OpenAI()  # liest OPENAI_API_KEY aus Env
-    scored: list[ScoredItem] = []
-    for i, item in enumerate(items, 1):
-        logger.info("  Scoring %d/%d: %s", i, len(items), item.get("title", "")[:60])
-        scored.append(score_item(client, item))
+def score_all(items: list[Item]) -> list[Item]:
+    for n, item in enumerate(items):
+        item["id"] = f"m{n + 1:02d}"
+    batches = [items[i : i + SCORE_BATCH_SIZE] for i in range(0, len(items), SCORE_BATCH_SIZE)]
+    logger.info("Bewerte %d Meldungen in %d Paketen …", len(items), len(batches))
+
+    results: dict[str, dict] = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for part in pool.map(_score_batch, batches):
+            results.update(part)
+
+    # Pakete, die fehlten, einzeln nachbewerten
+    missing = [i for i in items if i["id"] not in results]
+    if missing:
+        logger.info("Nachbewertung einzeln: %d Meldungen", len(missing))
+        for item in missing:
+            results.update(_score_batch([item]))
+
+    scored: list[Item] = []
+    for item in items:
+        r = {**FALLBACK, **results.get(item["id"], {})}
+        failed = item["id"] not in results
+        score = total_score(r)
+        bereiche = [b for b in (r.get("bereiche") or []) if b in BEREICHE][:3]
+        thema = r.get("thema") if r.get("thema") in THEMEN else "market"
+        scored.append({
+            **item,
+            **{k: _clamp(r.get(k)) for k in SCORE_WEIGHTS},
+            "score": score,
+            "decision": "reject" if failed else decide(r, score),
+            "scoring_failed": failed,
+            "werbung": bool(r.get("werbung")),
+            "thema": thema,
+            "bereiche": bereiche,
+            "titel_de": clean_de(r.get("titel_de")) or item["title"],
+            "summary_de": clean_de(r.get("zusammenfassung")),
+            "why_sinnvoll_de": clean_de(r.get("relevanz_sinnvoll")),
+            "action_de": clean_de(r.get("naechster_schritt")),
+            "aufwand": r.get("aufwand") if r.get("aufwand") in ("gering", "mittel", "hoch") else "mittel",
+            "zeithorizont": r.get("zeithorizont") if r.get("zeithorizont") in ("jetzt", "6-12 Monate", "beobachten") else "beobachten",
+        })
+    scored.sort(key=lambda i: -i["score"])
     return scored

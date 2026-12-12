@@ -1,20 +1,19 @@
 """
-Hospitality AI Radar – Hauptpipeline
+Hospitality AI Radar – Hauptablauf
 
-Ablauf:
-  1. Feeds laden (Tier A, B, optional C)
-  2. Bereinigen & deduplizieren
-  3. Jedes Item via Claude Haiku bewerten
-  4. Ausgabe schreiben (Markdown ins Repo ODER Notion)
-  5. Wochendigest via Claude Sonnet generieren
-  6. Review-Seite schreiben
+  1. Quellen laden (parallel, mit Ersatz-URLs und Quellenstatus)
+  2. Bereinigen: Duplikate und bereits gemeldete Themen entfernen
+  3. Vorfilter: nur Meldungen mit Branchen- und Technikbezug
+  4. Bewerten aus Sicht von Sinnvoll Gastro (Sprachmodell, in Paketen)
+  5. Wochenausgabe erstellen (stärkeres Modell)
+  6. Wochenseite, Markdown, Daten und Startseite schreiben
 
-Starten:
-  python main.py                      # Markdown-Ausgabe (Standard)
-  python main.py --output notion      # In Notion schreiben
-  python main.py --dry-run            # Nur lokal, nichts schreiben
-  python main.py --tier-c             # Auch Tier-C-Quellen
-  python main.py --week KW16          # Manuelle Woche
+Aufruf:
+  python main.py                 # normaler Lauf
+  python main.py --dry-run       # nichts ins Repo schreiben, Ergebnis in debug/
+  python main.py --week 2026-KW51
+  python main.py --offline tests/fixtures/sample_items.json   # ohne Internet (Tests)
+  RADAR_LLM_PROVIDER=mock python main.py --offline …          # ohne KI (Tests)
 """
 
 from __future__ import annotations
@@ -22,170 +21,129 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).parent / ".env")
+ROOT = Path(__file__).parent
+load_dotenv(ROOT / ".env")
 
-from config import SOURCES
-from fetch import fetch_all
-from dedup import deduplicate
-from score import score_all
-from digest import generate_digest
+from config import SOURCES  # noqa: E402
+from dedup import deduplicate, load_history  # noqa: E402
+from digest import generate_digest  # noqa: E402
+from fetch import fetch_all  # noqa: E402
+from llm import has_credentials, provider_label  # noqa: E402
+from prefilter import select_for_scoring  # noqa: E402
+from score import score_all  # noqa: E402
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(levelname)-8s  %(message)s",
-    datefmt="%H:%M:%S",
-)
-logger = logging.getLogger(__name__)
-
-
-def current_week_id() -> tuple[str, str]:
-    now = datetime.now(timezone.utc)
-    iso_year, iso_week, _ = now.isocalendar()
-    return f"{iso_year}-KW{iso_week:02d}", f"KW {iso_week:02d}"
+logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
+logger = logging.getLogger("radar")
 
 
-def save_debug_json(data: list | dict, filename: str) -> None:
-    out_path = Path(__file__).parent / "debug" / filename
-    out_path.parent.mkdir(exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    logger.info("Debug: %s", out_path)
+def week_id_now() -> str:
+    y, w, _ = datetime.now(timezone.utc).isocalendar()
+    return f"{y}-KW{w:02d}"
 
 
-def git_commit_and_push(week_id: str) -> None:
-    """Committed neue Markdown/JSON-Dateien und pusht ins Repo."""
-    try:
-        repo = Path(__file__).parent
-        subprocess.run(["git", "add",
-                        f"weekly-reviews/{week_id}.md",
-                        "weekly-reviews/README.md",
-                        f"data/{week_id}.json"],
-                       cwd=repo, check=True)
-        subprocess.run(["git", "commit", "-m",
-                        f"radar: {week_id} – automatischer Wochendigest"],
-                       cwd=repo, check=True)
-        subprocess.run(["git", "push"], cwd=repo, check=True)
-        logger.info("Git: Änderungen gepusht.")
-    except subprocess.CalledProcessError as exc:
-        logger.warning("Git-Push fehlgeschlagen (manuell pushen): %s", exc)
+def debug_dump(name: str, data) -> None:
+    out = ROOT / "debug" / name
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
-def run(
-    dry_run: bool = False,
-    output: str = "github",
-    include_tier_c: bool = False,
-    week_override: str | None = None,
-    git_push: bool = False,
-) -> None:
-    # Woche bestimmen
-    if week_override:
-        now = datetime.now(timezone.utc)
-        week_id = f"{now.year}-{week_override}"
-        week_label = week_override.replace("KW", "KW ")
+def run(week_id: str, dry_run: bool = False, offline: str | None = None) -> int:
+    logger.info("Hospitality AI Radar · %s · %s", week_id, provider_label())
+    if not has_credentials():
+        logger.error("Kein API-Key: OPENAI_API_KEY oder ANTHROPIC_API_KEY setzen.")
+        return 1
+
+    # 1. Laden
+    if offline:
+        raw = json.loads(Path(offline).read_text(encoding="utf-8"))
+        health = [{"name": n, "kind": "offline", "ok": True, "url": "", "items": c, "error": ""}
+                  for n, c in sorted({i["source"]: sum(1 for j in raw if j["source"] == i["source"]) for i in raw}.items())]
     else:
-        week_id, week_label = current_week_id()
+        raw, health = fetch_all(SOURCES)
+    debug_dump(f"{week_id}_1_raw.json", raw)
+    if not raw:
+        logger.error("Keine Artikel geladen – Abbruch. Quellenstatus prüfen.")
+        debug_dump(f"{week_id}_health.json", health)
+        return 1
 
-    logger.info("=" * 60)
-    logger.info("Hospitality AI Radar – %s  [output=%s]", week_id, output)
-    logger.info("=" * 60)
+    # 2. Bereinigen
+    clean, dstats = deduplicate(raw, load_history(ROOT / "data", week_id))
+    logger.info("Bereinigung: %s", dstats)
 
-    # Quellen
-    allowed = {"A", "B", "C"} if include_tier_c else {"A", "B"}
-    sources = [s for s in SOURCES if s.tier in allowed]
-    logger.info("Quellen: %d (Tier %s)", len(sources), "/".join(sorted(allowed)))
+    # 3. Vorfilter
+    selected, pstats = select_for_scoring(clean)
+    logger.info("Vorfilter: %d ausgewählt, %d ausgeschlossen, %d zu schwach, %d über Quellen-Limit",
+                pstats["selected"], pstats["excluded"], pstats["below_min"], pstats["capped"])
+    debug_dump(f"{week_id}_2_selected.json", selected)
+    if not selected:
+        logger.warning("Nach dem Vorfilter bleibt nichts übrig.")
 
-    # 1. Fetch
-    raw_items = fetch_all(sources)
-    if not raw_items:
-        logger.warning("Keine Artikel gefunden. Abbruch.")
-        return
-    save_debug_json(raw_items, f"{week_id}_01_raw.json")
-
-    # 2. Deduplizieren
-    clean_items = deduplicate(raw_items)
-    logger.info("Nach Deduplizierung: %d (vorher %d)", len(clean_items), len(raw_items))
-    save_debug_json(clean_items, f"{week_id}_02_clean.json")
-
-    # 3. Scoring
-    logger.info("Scoring (%d Items) …", len(clean_items))
-    scored_items = score_all(clean_items)
-    save_debug_json(scored_items, f"{week_id}_03_scored.json")
-
-    keep   = sum(1 for i in scored_items if i["decision"] == "keep")
-    watch  = sum(1 for i in scored_items if i["decision"] == "watch")
-    reject = sum(1 for i in scored_items if i["decision"] == "reject")
-    logger.info("keep=%d  watch=%d  reject=%d", keep, watch, reject)
-
-    # 4. Digest
-    logger.info("Generiere Wochendigest …")
-    digest = generate_digest(scored_items)
-    save_debug_json(digest, f"{week_id}_04_digest.json")
+    # 4. Bewerten
+    items = score_all(selected) if selected else []
+    failed = sum(1 for i in items if i.get("scoring_failed"))
+    if items and failed == len(items):
+        logger.error("Alle Bewertungen fehlgeschlagen (API-Key, Guthaben oder Modellname prüfen). Nichts veröffentlicht.")
+        return 1
+    debug_dump(f"{week_id}_3_scored.json", items)
+    counts = {d: sum(1 for i in items if i["decision"] == d) for d in ("keep", "watch", "reject")}
+    logger.info("Ergebnis: %s (fehlgeschlagen: %d)", counts, failed)
 
     # 5. Ausgabe
+    digest = generate_digest(items)
+    debug_dump(f"{week_id}_4_digest.json", digest)
+
+    meta = {
+        "week_id": week_id,
+        "run_date": datetime.now(timezone.utc).date().isoformat(),
+        "model": provider_label(),
+        "fallback": bool(digest.pop("fallback", False)),
+        "funnel": {"raw": len(raw), "dedup": len(clean), "selected": len(selected), **counts},
+        "dedup": dstats,
+        "prefilter": {k: v for k, v in pstats.items() if k != "per_source"},
+        "health": health,
+    }
     if dry_run:
-        logger.info("[DRY RUN] Kein Schreiben. Digest-Vorschau:")
-        print(json.dumps(digest, ensure_ascii=False, indent=2))
-        return
+        logger.info("[Probelauf] Nichts geschrieben. Vorschau in debug/.")
+        from html_writer import render_week
+        (ROOT / "debug" / f"{week_id}.html").write_text(render_week(digest, items, meta), encoding="utf-8")
+        return 0
 
-    if output == "github":
-        from markdown_writer import write_data_json
-        from html_writer import write_digest_html, rebuild_index
-        write_data_json(scored_items, week_id)
-        write_digest_html(digest, scored_items, week_id, week_label)
-        rebuild_index()
-        logger.info("HTML-Seiten geschrieben.")
-        if git_push:
-            git_commit_and_push(week_id)
-
-    elif output == "notion":
-        _check_env(["NOTION_API_KEY", "NOTION_DATABASE_ID", "NOTION_REVIEWS_PAGE_ID"])
-        from notion_writer import write_all_items, create_review_page
-        write_all_items(scored_items, week_id)
-        create_review_page(digest, week_id, week_label)
-
-    else:
-        logger.error("Unbekannter output-Modus: %s", output)
-        sys.exit(1)
-
-    logger.info("=" * 60)
+    # 6. Schreiben
+    from html_writer import rebuild_index, write_week
+    write_week(digest, items, meta)
+    rebuild_index()
     logger.info("Fertig: %s", week_id)
-    logger.info("=" * 60)
-
-
-def _check_env(keys: list[str]) -> None:
-    missing = [k for k in keys if not os.environ.get(k)]
-    if missing:
-        logger.error("Fehlende Umgebungsvariablen: %s", ", ".join(missing))
-        sys.exit(1)
+    return 0
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Hospitality AI Radar")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="Nichts schreiben, nur lokale Debug-Dateien")
-    parser.add_argument("--output", choices=["github", "notion"], default="github",
-                        help="Ausgabeziel (Standard: github)")
-    parser.add_argument("--tier-c", action="store_true",
-                        help="Tier-C-Quellen einschließen")
-    parser.add_argument("--week", type=str, default=None,
-                        help="Manuelle Woche, z. B. KW16")
-    parser.add_argument("--push", action="store_true",
-                        help="Nach dem Schreiben automatisch git push")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser(description="Hospitality AI Radar")
+    ap.add_argument("--dry-run", action="store_true", help="nichts ins Repo schreiben")
+    ap.add_argument("--week", default=None, help="z. B. 2026-KW51 (Standard: aktuelle Woche)")
+    ap.add_argument("--offline", default=None, help="Artikel aus JSON-Datei statt aus dem Internet")
+    ap.add_argument("--rebuild-index", action="store_true", help="nur die Startseite neu bauen")
+    ap.add_argument("--check-sources", action="store_true", help="nur prüfen, welche Quellen erreichbar sind")
+    args = ap.parse_args()
 
-    _check_env(["OPENAI_API_KEY"])
-    run(
-        dry_run=args.dry_run,
-        output=args.output,
-        include_tier_c=args.tier_c,
-        week_override=args.week,
-        git_push=args.push,
-    )
+    if args.check_sources:
+        _, health = fetch_all(SOURCES)
+        bad = [h for h in health if not h["ok"]]
+        print(f"\n{len(health) - len(bad)} von {len(health)} Quellen erreichbar")
+        for h in sorted(health, key=lambda h: (h["ok"], h["name"])):
+            print(f"  {'OK    ' if h['ok'] else 'FEHLER'} {h['name']:<40} {h['items']:>3}  {h['url'] or h['error']}")
+        sys.exit(0)
+
+    if args.rebuild_index:
+        from html_writer import rebuild_index
+        rebuild_index()
+        sys.exit(0)
+    week = args.week or week_id_now()
+    if "-KW" not in week:  # Kurzform «KW51» akzeptieren
+        week = f"{datetime.now(timezone.utc).year}-{week.upper()}"
+    sys.exit(run(week, dry_run=args.dry_run, offline=args.offline))
